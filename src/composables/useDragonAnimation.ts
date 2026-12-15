@@ -5,7 +5,7 @@ import { DragonProceduralRenderer } from './dragonProceduralRenderer';
 type Rect = { left: number; top: number; right: number; bottom: number };
 
 const HISTORY_SIZE = 1024;
-const MAX_BODY_POINTS = 40;
+const MAX_BODY_POINTS = 48;
 
 class DragonController {
   private readonly historyX = new Float32Array(HISTORY_SIZE);
@@ -17,6 +17,7 @@ class DragonController {
   private readonly interactionFrame: DragonInteractionFrame = {
     x: 0,
     y: 0,
+    heading: 0,
     scale: 1,
     renderScale: 1,
     bodyAngle: this.bodyAngle,
@@ -52,6 +53,9 @@ class DragonController {
   private travelPhase = 0;
   private motionAmount = 0;
   private wingPhase = 0;
+  private jawOpen = 0;
+  private externalJawTarget = 0;
+  private turnIntensity = 0;
   private reducedMotion = false;
   private hasMoved = false;
   private isTracking = false;
@@ -68,9 +72,9 @@ class DragonController {
     this.height = height;
     this.scale = width < 1024 ? 0.74 : 1;
     this.pointSpacing = 2.6 * this.scale;
-    this.bodySpacing = (width < 1024 ? 7.5 : 8.4) * this.scale;
-    this.stationCount = width < 1024 ? 27 : 33;
-    this.maxSpeed = (width < 1024 ? 96 : 132) * this.scale;
+    this.bodySpacing = (width < 1024 ? 7.4 : 8.2) * this.scale;
+    this.stationCount = width < 1024 ? 32 : 40;
+    this.maxSpeed = (width < 1024 ? 102 : 140) * this.scale;
     this.isDark = isDark;
 
     this.x = Math.min(width - 34 * this.scale, Math.max(width * 0.79, width - 410 * this.scale));
@@ -84,6 +88,10 @@ class DragonController {
 
   setReducedMotion(reducedMotion: boolean) {
     this.reducedMotion = reducedMotion;
+  }
+
+  setExternalJawTarget(target: number) {
+    this.externalJawTarget = target;
   }
 
   setSafeRect(rect: Rect | null) {
@@ -153,6 +161,7 @@ class DragonController {
     const frame = this.interactionFrame;
     frame.x = this.x;
     frame.y = this.y;
+    frame.heading = this.angle;
     frame.scale = this.scale;
     frame.renderScale = this.width >= 1024 ? 1.27 : 1;
     frame.stationCount = this.stationCount;
@@ -208,7 +217,7 @@ class DragonController {
       this.y += moveY;
       this.appendTrail(oldX, oldY, moveX, moveY, moveDistance);
       this.hasMoved = true;
-      this.travelPhase += moveDistance * 0.055;
+      this.travelPhase += moveDistance * 0.048;
     }
 
     const desiredMotion = Math.min(1, this.speed / (46 * this.scale));
@@ -218,11 +227,20 @@ class DragonController {
     // The wing clock follows flight energy, then naturally settles at rest.
     const wingRate = this.reducedMotion ? (0.32 + this.motionAmount * 1.9) : (0.55 + this.motionAmount * 3.1);
     this.wingPhase += dt * wingRate;
+
+    const targetTurn = Math.min(1, Math.abs(headingError) / 1.1) * this.motionAmount;
+    this.turnIntensity += (targetTurn - this.turnIntensity) * (1 - Math.exp(-dt * 6));
+    const desiredJaw = Math.min(1, Math.max(this.externalJawTarget, this.motionAmount * 0.12 + this.turnIntensity * 0.22));
+    const jawRate = desiredJaw > this.jawOpen ? 14 : 11;
+    this.jawOpen += (desiredJaw - this.jawOpen) * (1 - Math.exp(-dt * jawRate));
+    if (this.jawOpen < 0.005 && desiredJaw === 0) this.jawOpen = 0;
+
     this.sampleBody();
   }
 
   needsAnimation() {
     if (this.speed > 0.08 || this.motionAmount > 0.012) return true;
+    if (this.jawOpen > 0.015 || this.externalJawTarget > 0.015) return true;
     if (!this.isTracking || this.routeCount === 0) return false;
     return this.distance(this.x, this.y, this.routeX[this.routeIndex], this.routeY[this.routeIndex]) > 1.5;
   }
@@ -239,6 +257,7 @@ class DragonController {
       stationCount: this.stationCount,
       motionAmount: this.motionAmount,
       wingPhase: this.wingPhase,
+      jawOpen: this.jawOpen,
       isDark: this.isDark,
     });
   }
@@ -303,8 +322,8 @@ class DragonController {
       let y = this.point.y;
 
       const swayScale = this.reducedMotion ? 0.35 : 1;
-      const waveAmplitude = 2.8 * this.scale * this.motionAmount * swayScale * (0.28 + 0.72 * i / (this.stationCount - 1));
-      const wave = Math.sin(this.travelPhase - distance * 0.055) * waveAmplitude;
+      const waveAmplitude = 4.4 * this.scale * this.motionAmount * swayScale * (0.22 + 0.78 * i / (this.stationCount - 1));
+      const wave = Math.sin(this.travelPhase - distance * 0.046) * waveAmplitude;
 
       this.sampleTrail(Math.max(0, distance - this.pointSpacing * 2), this.point);
       const aheadX = this.point.x;
@@ -326,30 +345,30 @@ class DragonController {
   }
 
   private radiusAt(distance: number) {
-    const neckEnd = 31 * this.scale;
-    const torsoEnd = 120 * this.scale;
+    const neckEnd = 26 * this.scale;
+    const torsoEnd = 148 * this.scale;
     const tailEnd = (this.stationCount - 1) * this.bodySpacing;
 
     if (distance < neckEnd) {
       const t = distance / neckEnd;
       const eased = t * t * (3 - 2 * t);
-      return (3.1 + 1.25 * eased) * this.scale;
+      return (4.5 + 3.0 * eased) * this.scale;
     }
     if (distance < torsoEnd) {
       const t = (distance - neckEnd) / (torsoEnd - neckEnd);
-      const shoulder = 0.48;
+      const shoulder = 0.24;
       if (t < shoulder) {
         const rise = t / shoulder;
         const eased = rise * rise * (3 - 2 * rise);
-        return (5 + 20 * eased) * this.scale;
+        return (7.5 + 14.5 * eased) * this.scale;
       }
       const fall = (t - shoulder) / (1 - shoulder);
       const eased = fall * fall * (3 - 2 * fall);
-      return (25 - 13 * eased) * this.scale;
+      return (22 - 12 * eased) * this.scale;
     }
 
     const t = Math.min(1, (distance - torsoEnd) / Math.max(1, tailEnd - torsoEnd));
-    return Math.max(0.06, 12 * Math.pow(1 - t, 1.12)) * this.scale;
+    return Math.max(0.5, 10 * Math.pow(1 - t, 1.15)) * this.scale;
   }
 
   private intersectsRect(x1: number, y1: number, x2: number, y2: number, rect: Rect) {
@@ -472,8 +491,9 @@ export function useDragonAnimation(
         performance.now(),
         true,
       );
+      controller.setExternalJawTarget(particleInteraction.jawTarget);
       if (interactionChanged || particleInteraction.hasTransientEffects) drawOnce();
-      if (particleInteraction.hasTransientEffects) wake();
+      if (particleInteraction.hasTransientEffects || particleInteraction.jawTarget > 0.02) wake();
       else scheduleIdlePoll();
     }, 90);
   };
@@ -490,6 +510,7 @@ export function useDragonAnimation(
       time,
       enabled && inViewport,
     );
+    controller.setExternalJawTarget(particleInteraction.jawTarget);
     drawOnce();
     if (controller.needsAnimation() || particleInteraction.hasTransientEffects) {
       frame = requestAnimationFrame(animate);

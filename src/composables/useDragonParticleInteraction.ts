@@ -16,6 +16,7 @@ type NetworkContainer = Container & {
 export interface DragonInteractionFrame {
   x: number;
   y: number;
+  heading: number;
   scale: number;
   renderScale: number;
   bodyAngle: Float32Array;
@@ -73,6 +74,11 @@ export class DragonParticleInteraction {
   private nextBreakAt = 0;
   private frameNumber = 0;
   private now = 0;
+  private _jawTarget = 0;
+
+  get jawTarget() {
+    return this._jawTarget;
+  }
 
   get hasTransientEffects() {
     if (this.consuming.size > 0) return true;
@@ -93,6 +99,7 @@ export class DragonParticleInteraction {
 
     if (!enabled || !container || container.destroyed) {
       if (this.consuming.size || this.brokenEdges.size) this.clear();
+      this._jawTarget = 0;
       return false;
     }
 
@@ -100,11 +107,37 @@ export class DragonParticleInteraction {
     const pixelRatio = Math.max(1, container.retina.pixelRatio || 1);
     let changed = this.updateConsuming(network, frame, now, pixelRatio);
 
+    let nextJawTarget = 0;
+    for (const effect of this.consuming.values()) {
+      const progress = (now - effect.startedAt) / EAT_DURATION;
+      if (progress < 0.38) nextJawTarget = Math.max(nextJawTarget, 1.0);
+      else nextJawTarget = Math.max(nextJawTarget, 0.06);
+    }
+
     if (frame.hasMoved && network.particles.count > 0) {
       this.frameNumber += 1;
       const candidates = this.queryNearby(network, frame, pixelRatio);
+      const headingX = Math.cos(frame.heading);
+      const headingY = Math.sin(frame.heading);
+      const senseRange = 58 * frame.scale * frame.renderScale;
+
       for (const particle of candidates) {
         if (this.consuming.has(particle.id) || particle.destroyed || particle.spawning || particle.unbreakable) continue;
+
+        if (this.consuming.size === 0) {
+          const px = (particle.position.x + particle.offset.x) / pixelRatio;
+          const py = (particle.position.y + particle.offset.y) / pixelRatio;
+          const dx = px - frame.x;
+          const dy = py - frame.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 1 && dist < senseRange) {
+            const forwardDot = (dx * headingX + dy * headingY) / dist;
+            if (forwardDot > 0.35) {
+              nextJawTarget = Math.max(nextJawTarget, 0.88 * (1 - dist / senseRange) * forwardDot);
+            }
+          }
+        }
+
         if (this.consuming.size >= MAX_SIMULTANEOUS_EATS || now < this.nextEatAt) break;
         if (this.findEatCollision(particle, frame, pixelRatio)) {
           this.beginEating(particle, this.closest.bodyIndex, now);
@@ -184,6 +217,7 @@ export class DragonParticleInteraction {
     // the dragon is no longer touching it. This keeps a slow or stationary
     // overlap from repeatedly starting the same break animation.
     changed = this.updateBrokenEdges(now) || changed;
+    this._jawTarget = nextJawTarget;
     return changed;
   }
 
@@ -275,6 +309,7 @@ export class DragonParticleInteraction {
     this.brokenEdges.clear();
     this.nextEatAt = 0;
     this.nextBreakAt = 0;
+    this._jawTarget = 0;
   }
 
   private queryNearby(container: NetworkContainer, frame: DragonInteractionFrame, pixelRatio: number) {
@@ -282,10 +317,10 @@ export class DragonParticleInteraction {
     let right = frame.x + 20 * frame.scale * frame.renderScale;
     let top = frame.y - 20 * frame.scale * frame.renderScale;
     let bottom = frame.y + 20 * frame.scale * frame.renderScale;
-    const wingIndex = Math.min(frame.stationCount - 1, Math.round(59 * frame.scale / frame.bodySpacing));
+    const pectoralIndex = Math.min(frame.stationCount - 1, Math.round(0.17 * (frame.stationCount - 1)));
 
     for (let i = 0; i < frame.stationCount; i += 1) {
-      const radius = frame.bodyRadius[i] * frame.renderScale + (i === wingIndex ? 38 * frame.scale * frame.renderScale : 3);
+      const radius = frame.bodyRadius[i] * frame.renderScale + (i === pectoralIndex ? 28 * frame.scale * frame.renderScale : 3);
       left = Math.min(left, frame.bodyX[i] - radius);
       right = Math.max(right, frame.bodyX[i] + radius);
       top = Math.min(top, frame.bodyY[i] - radius);
@@ -309,7 +344,7 @@ export class DragonParticleInteraction {
     const headDx = x - frame.x;
     const headDy = y - frame.y;
     const headDistance = headDx * headDx + headDy * headDy;
-    const headRadius = 10.5 * frame.scale * frame.renderScale + radius + 2.5;
+    const headRadius = 13.5 * frame.scale * frame.renderScale + radius + 2.5;
     if (headDistance <= headRadius * headRadius) {
       this.closest.x = frame.x;
       this.closest.y = frame.y;
@@ -388,18 +423,16 @@ export class DragonParticleInteraction {
     let impactT = 0;
     const edgeRadius = lineWidth * 0.5 + 2;
 
+    const pectoralIndex = Math.round(0.17 * (frame.stationCount - 1));
+    const pelvicIndex = Math.round(0.55 * (frame.stationCount - 1));
+
     for (let i = 1; i < frame.stationCount; i += 1) {
       const radius = Math.max(frame.bodyRadius[i - 1], frame.bodyRadius[i]) * frame.renderScale + edgeRadius;
       this.segmentDistance(ax, ay, bx, by, frame.bodyX[i - 1], frame.bodyY[i - 1], frame.bodyX[i], frame.bodyY[i], this.segmentHit);
       let effectiveRadius = radius;
-      const wingIndex = Math.round(59 * frame.scale / frame.bodySpacing);
-      if (i === wingIndex || i - 1 === wingIndex) effectiveRadius = Math.max(effectiveRadius, 37 * frame.scale * frame.renderScale + edgeRadius);
-      if (i === 1) effectiveRadius = Math.max(effectiveRadius, 13 * frame.scale * frame.renderScale + edgeRadius);
-      const legFront = Math.round(44 * frame.scale / frame.bodySpacing);
-      const legRear = Math.round(103 * frame.scale / frame.bodySpacing);
-      if (i === legFront || i - 1 === legFront || i === legRear || i - 1 === legRear) {
-        effectiveRadius = Math.max(effectiveRadius, 12 * frame.scale * frame.renderScale + edgeRadius);
-      }
+      if (i === pectoralIndex || i - 1 === pectoralIndex) effectiveRadius = Math.max(effectiveRadius, 27 * frame.scale * frame.renderScale + edgeRadius);
+      if (i === pelvicIndex || i - 1 === pelvicIndex) effectiveRadius = Math.max(effectiveRadius, 15 * frame.scale * frame.renderScale + edgeRadius);
+      if (i === 1) effectiveRadius = Math.max(effectiveRadius, 14 * frame.scale * frame.renderScale + edgeRadius);
       if (this.segmentHit.distanceSquared <= effectiveRadius * effectiveRadius && this.segmentHit.distanceSquared < bestDistance) {
         bestDistance = this.segmentHit.distanceSquared;
         impactT = this.segmentHit.edgeT;

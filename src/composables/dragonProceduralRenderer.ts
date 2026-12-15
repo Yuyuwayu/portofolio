@@ -9,6 +9,7 @@ export type DragonCanvasRenderState = {
   stationCount: number;
   motionAmount: number;
   wingPhase: number;
+  jawOpen?: number;
   isDark: boolean;
 };
 
@@ -25,18 +26,16 @@ type SpineStation = Point & {
 };
 
 type Palette = {
-  body: string;
-  bodyEdge: string;
-  shadow: string;
-  plane: string;
-  shoulder: string;
-  membrane: string;
-  membraneLight: string;
-  membraneShadow: string;
-  membraneEdge: string;
-  highlight: string;
-  glow: string;
-  eye: string;
+  boneDark: string;
+  boneMid: string;
+  boneLight: string;
+  boneEdge: string;
+  bladeFill: string;
+  coreGlow: string;
+  coreLine: string;
+  jointNode: string;
+  eyeGlow: string;
+  eyeCore: string;
 };
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
@@ -53,11 +52,19 @@ const wrapAngle = (angle: number) => {
   return result;
 };
 
-const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y);
+const RIB_STATIONS = [
+  0.065, 0.102, 0.140, 0.180, 0.220, 0.262, 0.305, 0.348,
+  0.392, 0.436, 0.480, 0.525, 0.570, 0.614, 0.656, 0.698, 0.728,
+];
+
+const CAUDAL_SPURS = [0.755, 0.790, 0.825, 0.860, 0.895, 0.930];
+
+const VERTEBRA_COUNT = 26;
 
 /**
- * Canvas-only visual layer for the dragon. Its source is the controller's
- * sampled head-to-tail trail; it never participates in collision decisions.
+ * Canvas-only visual layer for the Astral / Mecha Leviathan skeleton.
+ * Renders an open ribcage, katana stabilizer fin-blades, interlocking vertebrae,
+ * glowing spinal conduit, halberd tail, and dynamic split-mandible skull.
  */
 export class DragonProceduralRenderer {
   private stations: SpineStation[] = [];
@@ -80,13 +87,12 @@ export class DragonProceduralRenderer {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Appendages sit behind the unbroken torso silhouette.
-    this.drawFoldedLimbs(ctx, state, palette);
-    this.drawWings(ctx, state, palette);
-    this.drawBody(ctx, palette);
-    this.drawAnatomicalLayers(ctx, state, palette);
-    this.drawWingRootPlates(ctx, state.scale, palette);
-    this.drawTailTip(ctx, state, palette);
+    this.drawFinBlades(ctx, state, palette);
+    this.drawRibcage(ctx, state, palette);
+    this.drawCaudalSpurs(ctx, state.scale, palette);
+    this.drawSpinalConduit(ctx, state, palette);
+    this.drawTailHalberd(ctx, state.scale, palette);
+    this.drawVertebrae(ctx, state, palette);
     this.drawHead(ctx, state, palette);
     ctx.restore();
   }
@@ -94,55 +100,49 @@ export class DragonProceduralRenderer {
   private palette(isDark: boolean): Palette {
     return isDark
       ? {
-        body: 'rgba(18, 37, 70, 0.97)',
-        bodyEdge: 'rgba(126, 185, 244, 0.9)',
-        shadow: 'rgba(9, 22, 45, 0.96)',
-        plane: 'rgba(43, 80, 133, 0.62)',
-        shoulder: 'rgba(52, 98, 160, 0.68)',
-        membrane: 'rgba(26, 57, 103, 0.86)',
-        membraneLight: 'rgba(70, 116, 174, 0.3)',
-        membraneShadow: 'rgba(8, 29, 63, 0.34)',
-        membraneEdge: 'rgba(157, 211, 255, 0.86)',
-        highlight: 'rgba(203, 234, 255, 0.92)',
-        glow: 'rgba(121, 189, 255, 0.32)',
-        eye: '#e5f6ff',
+        boneDark: 'rgba(10, 23, 44, 0.95)',
+        boneMid: 'rgba(24, 52, 92, 0.92)',
+        boneLight: 'rgba(156, 214, 255, 0.92)',
+        boneEdge: 'rgba(88, 162, 228, 0.82)',
+        bladeFill: 'rgba(15, 36, 68, 0.88)',
+        coreGlow: 'rgba(56, 189, 248, 0.28)',
+        coreLine: 'rgba(196, 238, 255, 0.96)',
+        jointNode: '#7dd3fc',
+        eyeGlow: 'rgba(56, 189, 248, 0.55)',
+        eyeCore: '#f0f9ff',
       }
       : {
-        body: 'rgba(36, 65, 96, 0.52)',
-        bodyEdge: 'rgba(53, 107, 159, 0.68)',
-        shadow: 'rgba(24, 48, 75, 0.48)',
-        plane: 'rgba(79, 118, 158, 0.38)',
-        shoulder: 'rgba(83, 127, 173, 0.42)',
-        membrane: 'rgba(64, 105, 148, 0.48)',
-        membraneLight: 'rgba(104, 147, 188, 0.2)',
-        membraneShadow: 'rgba(37, 73, 111, 0.2)',
-        membraneEdge: 'rgba(68, 122, 175, 0.66)',
-        highlight: 'rgba(108, 159, 207, 0.76)',
-        glow: 'rgba(74, 132, 190, 0.18)',
-        eye: '#e9f7ff',
+        boneDark: 'rgba(24, 47, 74, 0.78)',
+        boneMid: 'rgba(46, 80, 116, 0.68)',
+        boneLight: 'rgba(22, 74, 124, 0.88)',
+        boneEdge: 'rgba(42, 96, 146, 0.76)',
+        bladeFill: 'rgba(36, 70, 106, 0.58)',
+        coreGlow: 'rgba(14, 165, 233, 0.22)',
+        coreLine: 'rgba(2, 132, 199, 0.9)',
+        jointNode: '#0284c7',
+        eyeGlow: 'rgba(14, 165, 233, 0.35)',
+        eyeCore: '#f0f9ff',
       };
   }
 
   /**
    * Resample the simulation trail into an unbroken anatomical centerline.
-   * A cubic Hermite spline bridges the head cranium base into the shoulder
-   * frame with continuous C1 tangent and curvature matching.
+   * A cubic Hermite spline bridges the head cranium base into the cervical
+   * column with continuous C1 tangent matching.
    */
   private buildStations(state: DragonCanvasRenderState) {
-    const visualCount = state.viewportWidth < 1024 ? 44 : 64;
+    const visualCount = state.viewportWidth < 1024 ? 52 : 72;
     const stations: SpineStation[] = [];
     const sourceLast = Math.max(1, state.stationCount - 1);
-    const maxWidth = 24 * state.scale;
-    const neckEndT = 0.18;
-    const size = 1.2 * state.scale;
+    const maxWidth = 23 * state.scale;
+    const neckEndT = 0.14;
+    const size = 1.26 * state.scale;
 
-    // Head connection point at cranium base
     const headBaseX = state.x - 13.5 * size * Math.cos(state.heading);
     const headBaseY = state.y - 13.5 * size * Math.sin(state.heading);
     const headTangentX = Math.cos(state.heading);
     const headTangentY = Math.sin(state.heading);
 
-    // Shoulder anchor from the body simulation
     const shoulderPosition = neckEndT * sourceLast;
     const shoulderX = this.sampleCatmull(state.bodyX, state.stationCount, shoulderPosition);
     const shoulderY = this.sampleCatmull(state.bodyY, state.stationCount, shoulderPosition);
@@ -166,7 +166,6 @@ export class DragonProceduralRenderer {
       let tangentY: number;
 
       if (t < neckEndT) {
-        // Cubic Hermite spline bridging head cranium base into shoulder frame
         const u = t / neckEndT;
         const u2 = u * u;
         const u3 = u2 * u;
@@ -189,7 +188,6 @@ export class DragonProceduralRenderer {
         tangentX = -dx / magnitude;
         tangentY = -dy / magnitude;
       } else {
-        // Body and tail trail from simulation
         const sourcePosition = t * sourceLast;
         x = this.sampleCatmull(state.bodyX, state.stationCount, sourcePosition);
         y = this.sampleCatmull(state.bodyY, state.stationCount, sourcePosition);
@@ -211,17 +209,6 @@ export class DragonProceduralRenderer {
         width: this.widthAt(t, maxWidth),
         t,
       });
-    }
-
-    // Pinch width slightly on extreme bends to prevent contour folding
-    for (let index = 1; index < stations.length - 1; index += 1) {
-      const previous = stations[index - 1];
-      const current = stations[index];
-      const next = stations[index + 1];
-      const span = Math.max(0.001, distance(previous, next));
-      const bend = Math.abs(wrapAngle(next.angle - previous.angle));
-      const curvature = bend / span;
-      if (curvature > 0.0001) current.width = Math.min(current.width, 0.82 / curvature);
     }
 
     return stations;
@@ -260,20 +247,18 @@ export class DragonProceduralRenderer {
     );
   }
 
-  /** Anatomical width, parameterized strictly by distance along the spine. */
   private widthAt(t: number, maximum: number) {
     const profile: Array<[number, number]> = [
-      [0, 0.18], // cranium base connection (matches 3.6 * 1.2 = 4.32 / 24)
-      [0.06, 0.22], // slender athletic neck column
-      [0.12, 0.38], // smooth gradual expansion toward shoulder
-      [0.18, 0.78], // strong restrained shoulder frame
-      [0.26, 0.86], // chest anatomical high point
-      [0.42, 0.64], // slender central torso
-      [0.60, 0.45], // hip frame
-      [0.70, 0.38], // smooth transition to tail base
-      [0.86, 0.18], // mid tail
-      [0.97, 0.045], // tapered tail filament
-      [1, 0.012], // tip
+      [0, 0.22],
+      [0.07, 0.28],
+      [0.14, 0.72],
+      [0.21, 1.0],
+      [0.34, 0.84],
+      [0.50, 0.56],
+      [0.66, 0.34],
+      [0.82, 0.17],
+      [0.94, 0.07],
+      [1, 0.03],
     ];
 
     for (let index = 1; index < profile.length; index += 1) {
@@ -287,52 +272,43 @@ export class DragonProceduralRenderer {
     return profile[profile.length - 1][1] * maximum;
   }
 
+  private sampleStationAt(t: number): SpineStation {
+    const last = this.stations.length - 1;
+    const pos = clamp(t, 0, 1) * last;
+    const i0 = Math.floor(pos);
+    const i1 = Math.min(last, i0 + 1);
+    const blend = pos - i0;
+    const a = this.stations[i0];
+    const b = this.stations[i1];
+    const tx = a.tangentX + (b.tangentX - a.tangentX) * blend;
+    const ty = a.tangentY + (b.tangentY - a.tangentY) * blend;
+    const mag = Math.hypot(tx, ty) || 1;
+    const tangentX = tx / mag;
+    const tangentY = ty / mag;
+    return {
+      x: a.x + (b.x - a.x) * blend,
+      y: a.y + (b.y - a.y) * blend,
+      angle: Math.atan2(tangentY, tangentX),
+      tangentX,
+      tangentY,
+      normalX: -tangentY,
+      normalY: tangentX,
+      width: a.width + (b.width - a.width) * blend,
+      t: clamp(t, 0, 1),
+    };
+  }
+
+  private localSignedCurvature(t: number) {
+    const ahead = this.sampleStationAt(Math.max(0, t - 0.035));
+    const behind = this.sampleStationAt(Math.min(1, t + 0.035));
+    return wrapAngle(ahead.angle - behind.angle);
+  }
+
   private pointOnStation(station: SpineStation, forward: number, sideways: number): Point {
     return {
       x: station.x + station.tangentX * forward + station.normalX * sideways,
       y: station.y + station.tangentY * forward + station.normalY * sideways,
     };
-  }
-
-  /** One closed, Catmull-Rom-equivalent cubic path for the complete silhouette. */
-  private drawBody(ctx: CanvasRenderingContext2D, palette: Palette) {
-    const right: Point[] = [];
-    const left: Point[] = [];
-    for (const station of this.stations) {
-      right.push(this.pointOnStation(station, 0, -station.width));
-      left.push(this.pointOnStation(station, 0, station.width));
-    }
-
-    // Required contour ordering: right head -> tail, then left tail -> head.
-    const contour = [...right, ...left.reverse()];
-    ctx.beginPath();
-    this.traceClosedSpline(ctx, contour);
-    ctx.fillStyle = palette.body;
-    ctx.strokeStyle = palette.bodyEdge;
-    ctx.lineWidth = 1.1;
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  private traceClosedSpline(ctx: CanvasRenderingContext2D, points: Point[]) {
-    if (points.length < 3) return;
-    const count = points.length;
-    ctx.moveTo(points[0].x, points[0].y);
-    for (let index = 0; index < count; index += 1) {
-      const p0 = points[(index - 1 + count) % count];
-      const p1 = points[index];
-      const p2 = points[(index + 1) % count];
-      const p3 = points[(index + 2) % count];
-      ctx.bezierCurveTo(
-        p1.x + (p2.x - p0.x) / 6,
-        p1.y + (p2.y - p0.y) / 6,
-        p2.x - (p3.x - p1.x) / 6,
-        p2.y - (p3.y - p1.y) / 6,
-        p2.x,
-        p2.y,
-      );
-    }
-    ctx.closePath();
   }
 
   private traceOpenSpline(ctx: CanvasRenderingContext2D, points: Point[]) {
@@ -354,392 +330,481 @@ export class DragonProceduralRenderer {
     }
   }
 
-  private drawAnatomicalLayers(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
-    // These stay within the main contour: additional anatomy, never extra width.
-    this.drawRibbon(ctx, 0.09, 0.7, 0.67, palette.plane, 'rgba(126, 185, 244, 0.14)');
-    this.drawRibbon(ctx, 0.12, 0.37, 0.77, palette.shoulder, 'rgba(167, 216, 255, 0.2)');
-    this.drawRibbon(ctx, 0.2, 0.55, 0.4, palette.shoulder, 'rgba(183, 224, 255, 0.16)');
-    this.drawRibbon(ctx, 0.48, 0.73, 0.43, palette.plane, 'rgba(126, 185, 244, 0.14)');
-    this.drawLateralTorsoPlanes(ctx, palette);
-    this.drawDorsalRidge(ctx, state.scale, palette);
-    this.drawTailSidePlanes(ctx, palette);
-  }
+  private drawFinBlades(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
+    const pectoralPrimary = this.sampleStationAt(0.165);
+    const pectoralSecondary = this.sampleStationAt(0.21);
+    const pelvic = this.sampleStationAt(0.55);
 
-  private drawRibbon(
-    ctx: CanvasRenderingContext2D,
-    startT: number,
-    endT: number,
-    widthFactor: number,
-    fill: string,
-    edge: string,
-  ) {
-    const selected = this.stations.filter((station) => station.t >= startT && station.t <= endT);
-    if (selected.length < 3) return;
-    const right = selected.map((station) => this.pointOnStation(station, 0, -station.width * widthFactor));
-    const left = selected.map((station) => this.pointOnStation(station, 0, station.width * widthFactor)).reverse();
-    ctx.beginPath();
-    this.traceClosedSpline(ctx, [...right, ...left]);
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 0.65;
-    ctx.fill();
-    ctx.stroke();
-  }
+    const bend = wrapAngle(this.stations[0].angle - pectoralPrimary.angle);
+    const outerSide = bend >= 0 ? -1 : 1;
+    const turnAmount = clamp(Math.abs(bend) / 1.15, 0, 1);
+    const wave = Math.sin(state.wingPhase * 0.9) * state.motionAmount * 2.2 * state.scale;
 
-  private drawLateralTorsoPlanes(ctx: CanvasRenderingContext2D, palette: Palette) {
     for (const side of [-1, 1]) {
-      this.drawSidePlane(ctx, 0.16, 0.64, side, 0.12, 0.72, palette.plane, 'rgba(178, 220, 255, 0.16)');
-      this.drawSidePlane(ctx, 0.17, 0.39, side, 0.3, 0.86, palette.shoulder, 'rgba(191, 226, 255, 0.2)');
+      const flare = 1 + (side === outerSide ? 0.15 : -0.06) * turnAmount;
+      this.drawKatanaBlade(
+        ctx,
+        pectoralPrimary,
+        side,
+        36 * state.scale * flare,
+        38 * state.scale + wave * 0.6,
+        state.scale,
+        palette,
+        true,
+      );
+      this.drawKatanaBlade(
+        ctx,
+        pectoralSecondary,
+        side,
+        21 * state.scale * flare,
+        25 * state.scale + wave * 0.35,
+        state.scale * 0.85,
+        palette,
+        false,
+      );
+      this.drawKatanaBlade(
+        ctx,
+        pelvic,
+        side,
+        17.5 * state.scale,
+        21 * state.scale,
+        state.scale * 0.8,
+        palette,
+        false,
+      );
     }
   }
 
-  private drawTailSidePlanes(ctx: CanvasRenderingContext2D, palette: Palette) {
-    for (const side of [-1, 1]) {
-      this.drawSidePlane(ctx, 0.6, 0.95, side, 0.12, 0.64, palette.plane, 'rgba(159, 207, 250, 0.16)');
-    }
-  }
-
-  private drawSidePlane(
+  private drawKatanaBlade(
     ctx: CanvasRenderingContext2D,
-    startT: number,
-    endT: number,
+    station: SpineStation,
     side: number,
-    innerFactor: number,
-    outerFactor: number,
-    fill: string,
-    edge: string,
+    span: number,
+    sweepBack: number,
+    scale: number,
+    palette: Palette,
+    isPrimary: boolean,
   ) {
-    const selected = this.stations.filter((station) => station.t >= startT && station.t <= endT);
-    if (selected.length < 3) return;
-    const inner = selected.map((station) => this.pointOnStation(station, 0, side * station.width * innerFactor));
-    const outer = selected.map((station) => this.pointOnStation(station, 0, side * station.width * outerFactor)).reverse();
-    ctx.beginPath();
-    this.traceClosedSpline(ctx, [...inner, ...outer]);
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = edge;
-    ctx.lineWidth = 0.45;
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  private drawDorsalRidge(ctx: CanvasRenderingContext2D, scale: number, palette: Palette) {
-    const dorsalStations = this.stations.filter((station) => station.t >= 0.055 && station.t <= 0.93);
-    const left: Point[] = [];
-    const right: Point[] = [];
-    const centers: Point[] = [];
-    for (const station of dorsalStations) {
-      const taper = 1 - Math.max(0, station.t - 0.46) * 0.72;
-      const ridgeWidth = Math.min(station.width * 0.18, 2.6 * scale) * taper;
-      left.push(this.pointOnStation(station, 0, ridgeWidth));
-      right.push(this.pointOnStation(station, 0, -ridgeWidth));
-      centers.push(this.pointOnStation(station, 0, 0));
-    }
-    if (centers.length < 3) return;
+    const rootFront = this.pointOnStation(station, 3.2 * scale, side * station.width * 0.42);
+    const shoulderElbow = this.pointOnStation(station, -2.5 * scale, side * (station.width * 0.65 + span * 0.34));
+    const tip = this.pointOnStation(station, -sweepBack, side * (station.width * 0.6 + span));
+    const notchOuter = this.pointOnStation(station, -sweepBack * 0.72, side * (station.width * 0.6 + span * 0.62));
+    const notchInner = this.pointOnStation(station, -sweepBack * 0.46, side * (station.width * 0.62 + span * 0.56));
+    const rootBack = this.pointOnStation(station, -11.5 * scale, side * station.width * 0.35);
 
     ctx.beginPath();
-    this.traceClosedSpline(ctx, [...right, ...left.reverse()]);
-    ctx.fillStyle = palette.shoulder;
-    ctx.strokeStyle = 'rgba(191, 228, 255, 0.26)';
-    ctx.lineWidth = 0.55 * scale;
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.beginPath();
-    this.traceOpenSpline(ctx, centers);
-    ctx.strokeStyle = palette.glow;
-    ctx.lineWidth = 3.1 * scale;
-    ctx.stroke();
-    ctx.strokeStyle = palette.highlight;
-    ctx.lineWidth = 0.78 * scale;
-    ctx.stroke();
-
-    const ridgeTs = [0.08, 0.12, 0.16, 0.2, 0.25, 0.3, 0.36, 0.43, 0.51, 0.6, 0.69, 0.78, 0.87];
-    for (const t of ridgeTs) this.drawRidgePlate(ctx, this.stationAt(t), scale, palette);
-  }
-
-  private drawRidgePlate(ctx: CanvasRenderingContext2D, station: SpineStation, scale: number, palette: Palette) {
-    const length = (2.2 + (1 - station.t) * 2.4) * scale;
-    const halfWidth = Math.max(0.9 * scale, Math.min(station.width * 0.19, 2.2 * scale));
-    const tip = this.pointOnStation(station, length * 0.76, 0);
-    const frontLeft = this.pointOnStation(station, length * 0.18, halfWidth);
-    const backLeft = this.pointOnStation(station, -length * 0.42, halfWidth * 0.82);
-    const tail = this.pointOnStation(station, -length * 0.7, 0);
-    const backRight = this.pointOnStation(station, -length * 0.42, -halfWidth * 0.82);
-    const frontRight = this.pointOnStation(station, length * 0.18, -halfWidth);
-    ctx.beginPath();
-    ctx.moveTo(tip.x, tip.y);
-    ctx.lineTo(frontLeft.x, frontLeft.y);
-    ctx.lineTo(backLeft.x, backLeft.y);
-    ctx.lineTo(tail.x, tail.y);
-    ctx.lineTo(backRight.x, backRight.y);
-    ctx.lineTo(frontRight.x, frontRight.y);
+    ctx.moveTo(rootFront.x, rootFront.y);
+    ctx.quadraticCurveTo(shoulderElbow.x, shoulderElbow.y, tip.x, tip.y);
+    ctx.lineTo(notchOuter.x, notchOuter.y);
+    ctx.lineTo(notchInner.x, notchInner.y);
+    ctx.lineTo(rootBack.x, rootBack.y);
     ctx.closePath();
-    ctx.fillStyle = palette.shoulder;
-    ctx.strokeStyle = 'rgba(180, 223, 255, 0.34)';
-    ctx.lineWidth = 0.5 * scale;
+    ctx.fillStyle = palette.bladeFill;
+    ctx.strokeStyle = palette.boneEdge;
+    ctx.lineWidth = (isPrimary ? 1.15 : 0.9) * scale;
     ctx.fill();
     ctx.stroke();
+
+    // Bright razor leading edge
+    ctx.beginPath();
+    ctx.moveTo(rootFront.x, rootFront.y);
+    ctx.quadraticCurveTo(shoulderElbow.x, shoulderElbow.y, tip.x, tip.y);
+    ctx.strokeStyle = palette.boneLight;
+    ctx.lineWidth = (isPrimary ? 1.5 : 1.1) * scale;
+    ctx.stroke();
+
+    if (isPrimary) {
+      const innerStart = this.pointOnStation(station, -1.2 * scale, side * (station.width * 0.52 + span * 0.14));
+      const innerMid = this.pointOnStation(station, -sweepBack * 0.48, side * (station.width * 0.58 + span * 0.46));
+      ctx.beginPath();
+      ctx.moveTo(innerStart.x, innerStart.y);
+      ctx.lineTo(innerMid.x, innerMid.y);
+      ctx.strokeStyle = palette.coreLine;
+      ctx.lineWidth = 0.75 * scale;
+      ctx.stroke();
+    }
   }
 
-  private drawFoldedLimbs(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
-    const anchors: Array<[number, boolean]> = [[0.22, true], [0.56, false]];
-    for (const [t, isFront] of anchors) {
-      const station = this.stationAt(t);
-      const limbPulse = Math.sin(state.wingPhase * 0.65 + t * 8) * state.motionAmount * 0.8 * state.scale;
+  private drawRibcage(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
+    const s = state.scale;
+    for (const t of RIB_STATIONS) {
+      const station = this.sampleStationAt(t);
+      const bend = this.localSignedCurvature(t);
+      const thoracicFactor = 1 - Math.abs(t - 0.25) * 0.6;
+      const rootHalf = (1.35 + 1.1 * clamp(thoracicFactor, 0, 1)) * s;
+
       for (const side of [-1, 1]) {
-        const root = this.pointOnStation(station, (isFront ? -1 : -3) * state.scale, side * station.width * 0.7);
-        const elbow = this.pointOnStation(
-          station,
-          (isFront ? 5 : -8) * state.scale,
-          side * (station.width + (isFront ? 8 : 7) * state.scale + limbPulse),
-        );
-        const claw = this.pointOnStation(
-          station,
-          (isFront ? 9 : -13) * state.scale,
-          side * (station.width + (isFront ? 4.5 : 3.5) * state.scale + limbPulse * 0.5),
-        );
-        this.drawTaperedLimb(ctx, root, elbow, 3.2 * state.scale, 2.2 * state.scale, palette);
-        this.drawTaperedLimb(ctx, elbow, claw, 2.25 * state.scale, 1.25 * state.scale, palette);
+        const isOuter = side * bend < 0;
+        const bendScale = clamp(1 + (isOuter ? 0.22 : -0.18) * Math.min(1, Math.abs(bend) * 2.2), 0.72, 1.24);
+        const reach = station.width * 1.04 * bendScale;
+        const sweep = (6.2 + station.width * 0.56) * s;
+
+        const rootFront = this.pointOnStation(station, rootHalf, side * 1.8 * s);
+        const archOuter = this.pointOnStation(station, 1.5 * s, side * (reach * 0.72));
+        const tip = this.pointOnStation(station, -sweep, side * reach);
+        const archInner = this.pointOnStation(station, -sweep * 0.42, side * (reach * 0.62));
+        const rootBack = this.pointOnStation(station, -rootHalf, side * 1.8 * s);
+
+        ctx.beginPath();
+        ctx.moveTo(rootFront.x, rootFront.y);
+        ctx.quadraticCurveTo(archOuter.x, archOuter.y, tip.x, tip.y);
+        ctx.quadraticCurveTo(archInner.x, archInner.y, rootBack.x, rootBack.y);
+        ctx.closePath();
+
+        ctx.fillStyle = palette.boneMid;
+        ctx.strokeStyle = palette.boneEdge;
+        ctx.lineWidth = 0.85 * s;
+        ctx.fill();
+        ctx.stroke();
+
+        if (t >= 0.12 && t <= 0.52) {
+          ctx.beginPath();
+          ctx.moveTo(rootFront.x, rootFront.y);
+          ctx.quadraticCurveTo(archOuter.x, archOuter.y, tip.x, tip.y);
+          ctx.strokeStyle = palette.boneLight;
+          ctx.lineWidth = 0.8 * s;
+          ctx.stroke();
+        }
       }
     }
   }
 
-  private drawTaperedLimb(
-    ctx: CanvasRenderingContext2D,
-    start: Point,
-    end: Point,
-    startWidth: number,
-    endWidth: number,
-    palette: Palette,
-  ) {
-    const dx = end.x - start.x;
-    const dy = end.y - start.y;
-    const length = Math.hypot(dx, dy) || 1;
-    const nx = -dy / length;
-    const ny = dx / length;
-    ctx.beginPath();
-    ctx.moveTo(start.x + nx * startWidth, start.y + ny * startWidth);
-    ctx.lineTo(end.x + nx * endWidth, end.y + ny * endWidth);
-    ctx.lineTo(end.x - nx * endWidth, end.y - ny * endWidth);
-    ctx.lineTo(start.x - nx * startWidth, start.y - ny * startWidth);
-    ctx.closePath();
-    ctx.fillStyle = palette.shadow;
-    ctx.strokeStyle = palette.bodyEdge;
-    ctx.lineWidth = 0.8;
-    ctx.fill();
-    ctx.stroke();
-  }
-
-  private drawWings(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
-    const shoulder = this.stationAt(0.18);
-    const bend = wrapAngle(this.stations[0].angle - shoulder.angle);
-    const outerSide = bend >= 0 ? -1 : 1;
-    const turnAmount = clamp(Math.abs(bend) / 1.25, 0, 1);
-    const flap = Math.sin(state.wingPhase);
-    const easedFlap = flap * (0.78 + Math.abs(flap) * 0.22);
-    const amplitude = state.motionAmount * (5 + 6 * state.scale);
-
-    for (const side of [-1, 1]) {
-      const isOuter = side === outerSide;
-      const openness = 1 + (isOuter ? 0.16 : -0.07) * turnAmount;
-      const pulse = easedFlap * amplitude;
-      this.drawWing(ctx, shoulder, side, openness, pulse, state.scale, palette);
+  private drawCaudalSpurs(ctx: CanvasRenderingContext2D, scale: number, palette: Palette) {
+    for (const t of CAUDAL_SPURS) {
+      const station = this.sampleStationAt(t);
+      const reach = Math.max(3.6 * scale, station.width * 1.35 + 2.4 * scale);
+      const sweep = reach * 1.45;
+      for (const side of [-1, 1]) {
+        const rootFront = this.pointOnStation(station, 1.4 * scale, side * 1.0 * scale);
+        const tip = this.pointOnStation(station, -sweep, side * reach);
+        const rootBack = this.pointOnStation(station, -2.1 * scale, side * 0.8 * scale);
+        ctx.beginPath();
+        ctx.moveTo(rootFront.x, rootFront.y);
+        ctx.lineTo(tip.x, tip.y);
+        ctx.lineTo(rootBack.x, rootBack.y);
+        ctx.closePath();
+        ctx.fillStyle = palette.boneDark;
+        ctx.strokeStyle = palette.boneLight;
+        ctx.lineWidth = 0.8 * scale;
+        ctx.fill();
+        ctx.stroke();
+      }
     }
   }
 
-  private drawWing(
-    ctx: CanvasRenderingContext2D,
-    shoulder: SpineStation,
-    side: number,
-    openness: number,
-    flap: number,
-    scale: number,
-    palette: Palette,
-  ) {
-    const span = 62 * scale * openness;
-    const root = this.pointOnStation(shoulder, -1 * scale, side * shoulder.width * 0.48);
-    const inner = this.pointOnStation(shoulder, -4 * scale - flap * 0.18, side * (shoulder.width + span * 0.24));
-    const middle = this.pointOnStation(shoulder, -15 * scale - flap * 0.48, side * (shoulder.width + span * 0.61));
-    const tip = this.pointOnStation(shoulder, -32 * scale - flap * 0.76, side * (shoulder.width + span));
-    const lowerOuter = this.pointOnStation(shoulder, -45 * scale + flap * 0.6, side * (shoulder.width + span * 0.72));
-    const lowerInner = this.pointOnStation(shoulder, -22 * scale + flap * 0.34, side * (shoulder.width + span * 0.28));
+  private drawSpinalConduit(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
+    const s = state.scale;
+    const centers = this.stations.map((station) => ({ x: station.x, y: station.y }));
 
     ctx.beginPath();
-    ctx.moveTo(root.x, root.y);
-    ctx.quadraticCurveTo(inner.x, inner.y, middle.x, middle.y);
-    ctx.quadraticCurveTo(tip.x, tip.y, lowerOuter.x, lowerOuter.y);
-    ctx.quadraticCurveTo(lowerInner.x, lowerInner.y, root.x, root.y);
-    ctx.closePath();
-    ctx.fillStyle = palette.membrane;
-    ctx.strokeStyle = palette.membraneEdge;
-    ctx.lineWidth = 1.15 * scale;
-    ctx.fill();
+    this.traceOpenSpline(ctx, centers);
+    ctx.strokeStyle = palette.coreGlow;
+    ctx.lineWidth = 4.0 * s;
     ctx.stroke();
 
-    // Leading edge and three flexible ribs share the shoulder frame but have
-    // independent anchors, avoiding a single rigid-triangle appearance.
-    ctx.beginPath();
-    ctx.moveTo(root.x, root.y);
-    ctx.quadraticCurveTo(inner.x, inner.y, middle.x, middle.y);
-    ctx.quadraticCurveTo(tip.x, tip.y, tip.x, tip.y);
-    ctx.strokeStyle = palette.highlight;
-    ctx.lineWidth = 1.55 * scale;
+    ctx.strokeStyle = palette.coreLine;
+    ctx.lineWidth = 1.15 * s;
     ctx.stroke();
 
-    const trailing = [lowerInner, lowerOuter, tip];
-    const ribs = [inner, middle, tip];
-    ctx.beginPath();
-    for (let index = 0; index < ribs.length; index += 1) {
-      const rib = ribs[index];
-      const end = trailing[index];
-      ctx.moveTo(root.x, root.y);
-      ctx.quadraticCurveTo(rib.x, rib.y, end.x, end.y);
-    }
-    ctx.strokeStyle = 'rgba(177, 221, 255, 0.5)';
-    ctx.lineWidth = 0.7 * scale;
-    ctx.stroke();
-  }
-
-  private drawWingRootPlates(ctx: CanvasRenderingContext2D, scale: number, palette: Palette) {
-    const shoulder = this.stationAt(0.18);
-    for (const side of [-1, 1]) {
-      const outer = this.pointOnStation(shoulder, -3 * scale, side * shoulder.width * 1.02);
-      const rear = this.pointOnStation(shoulder, -9 * scale, side * shoulder.width * 0.62);
-      const inner = this.pointOnStation(shoulder, 3 * scale, side * shoulder.width * 0.4);
+    // Travelling plasma pulse window along the spine
+    const pulseT = (state.wingPhase * 0.22) % 1;
+    const windowPoints = this.stations
+      .filter((station) => Math.abs(station.t - pulseT) <= 0.11)
+      .map((station) => ({ x: station.x, y: station.y }));
+    if (windowPoints.length >= 2) {
+      ctx.save();
+      ctx.globalAlpha *= (state.jawOpen ?? 0) > 0.15 || state.motionAmount > 0.15 ? 0.95 : 0.55;
       ctx.beginPath();
-      ctx.moveTo(outer.x, outer.y);
-      ctx.lineTo(rear.x, rear.y);
-      ctx.lineTo(inner.x, inner.y);
+      this.traceOpenSpline(ctx, windowPoints);
+      ctx.strokeStyle = palette.eyeCore;
+      ctx.lineWidth = 2.0 * s;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawVertebrae(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
+    const s = state.scale;
+    const pulseT = (state.wingPhase * 0.22) % 1;
+
+    for (let index = VERTEBRA_COUNT - 1; index >= 0; index -= 1) {
+      const ratio = index / (VERTEBRA_COUNT - 1);
+      const t = 0.025 + ratio * 0.94;
+      const station = this.sampleStationAt(t);
+      const vScale = (1.12 - ratio * 0.72) * s;
+      const halfW = (3.4 + (t > 0.12 && t < 0.45 ? 1.3 : 0)) * vScale;
+      const frontLen = 4.6 * vScale;
+      const backLen = 3.6 * vScale;
+
+      const nose = this.pointOnStation(station, frontLen, 0);
+      const wingL = this.pointOnStation(station, -0.4 * vScale, halfW);
+      const rearL = this.pointOnStation(station, -backLen, halfW * 0.62);
+      const notch = this.pointOnStation(station, -backLen * 0.48, 0);
+      const rearR = this.pointOnStation(station, -backLen, -halfW * 0.62);
+      const wingR = this.pointOnStation(station, -0.4 * vScale, -halfW);
+
+      ctx.beginPath();
+      ctx.moveTo(nose.x, nose.y);
+      ctx.lineTo(wingL.x, wingL.y);
+      ctx.lineTo(rearL.x, rearL.y);
+      ctx.lineTo(notch.x, notch.y);
+      ctx.lineTo(rearR.x, rearR.y);
+      ctx.lineTo(wingR.x, wingR.y);
       ctx.closePath();
-      ctx.fillStyle = palette.shoulder;
-      ctx.strokeStyle = palette.bodyEdge;
-      ctx.lineWidth = 0.75 * scale;
+      ctx.fillStyle = palette.boneDark;
+      ctx.strokeStyle = palette.boneLight;
+      ctx.lineWidth = 0.85 * s;
+      ctx.fill();
+      ctx.stroke();
+
+      // Dorsal fin-spine ridge on thoracic/cervical vertebrae
+      if (t >= 0.06 && t <= 0.82) {
+        const spineFront = this.pointOnStation(station, frontLen * 0.75, 0);
+        const spineLeft = this.pointOnStation(station, -0.8 * vScale, halfW * 0.28);
+        const spineTail = this.pointOnStation(station, -backLen * 1.15, 0);
+        const spineRight = this.pointOnStation(station, -0.8 * vScale, -halfW * 0.28);
+        ctx.beginPath();
+        ctx.moveTo(spineFront.x, spineFront.y);
+        ctx.lineTo(spineLeft.x, spineLeft.y);
+        ctx.lineTo(spineTail.x, spineTail.y);
+        ctx.lineTo(spineRight.x, spineRight.y);
+        ctx.closePath();
+        ctx.fillStyle = palette.boneMid;
+        ctx.strokeStyle = palette.coreLine;
+        ctx.lineWidth = 0.55 * s;
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Glowing neural joint pivot
+      const nearPulse = Math.abs(t - pulseT) < 0.09;
+      ctx.beginPath();
+      ctx.arc(station.x, station.y, (nearPulse ? 1.55 : 1.05) * Math.max(0.65, vScale), 0, Math.PI * 2);
+      ctx.fillStyle = nearPulse ? palette.eyeCore : palette.jointNode;
+      ctx.fill();
+    }
+  }
+
+  private drawTailHalberd(ctx: CanvasRenderingContext2D, scale: number, palette: Palette) {
+    const tail = this.stations[this.stations.length - 1];
+    const root = this.pointOnStation(tail, 1.5 * scale, 0);
+    const spearTip = this.pointOnStation(tail, -19.5 * scale, 0);
+    const baseLeft = this.pointOnStation(tail, -2.5 * scale, 2.1 * scale);
+    const baseRight = this.pointOnStation(tail, -2.5 * scale, -2.1 * scale);
+
+    // Swept lateral crescent barbs
+    for (const side of [-1, 1]) {
+      const wingOrigin = this.pointOnStation(tail, -1.2 * scale, side * 1.1 * scale);
+      const wingFlare = this.pointOnStation(tail, -6.4 * scale, side * 6.8 * scale);
+      const wingTip = this.pointOnStation(tail, -12.5 * scale, side * 5.6 * scale);
+      const wingInner = this.pointOnStation(tail, -7.8 * scale, side * 1.6 * scale);
+
+      ctx.beginPath();
+      ctx.moveTo(wingOrigin.x, wingOrigin.y);
+      ctx.quadraticCurveTo(wingFlare.x, wingFlare.y, wingTip.x, wingTip.y);
+      ctx.lineTo(wingInner.x, wingInner.y);
+      ctx.closePath();
+      ctx.fillStyle = palette.bladeFill;
+      ctx.strokeStyle = palette.boneLight;
+      ctx.lineWidth = 0.9 * scale;
       ctx.fill();
       ctx.stroke();
     }
-  }
 
-  private drawTailTip(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
-    const tail = this.stations[this.stations.length - 1];
-    const root = this.pointOnStation(tail, 0, 0);
-    const upper = this.pointOnStation(tail, -5.2 * state.scale, 3.5 * state.scale);
-    const tip = this.pointOnStation(tail, -10.5 * state.scale, 0);
-    const lower = this.pointOnStation(tail, -5.2 * state.scale, -3.5 * state.scale);
+    // Central halberd spear blade
     ctx.beginPath();
     ctx.moveTo(root.x, root.y);
-    ctx.lineTo(upper.x, upper.y);
-    ctx.lineTo(tip.x, tip.y);
-    ctx.lineTo(lower.x, lower.y);
+    ctx.lineTo(baseLeft.x, baseLeft.y);
+    ctx.lineTo(spearTip.x, spearTip.y);
+    ctx.lineTo(baseRight.x, baseRight.y);
     ctx.closePath();
-    ctx.fillStyle = palette.plane;
-    ctx.strokeStyle = palette.bodyEdge;
-    ctx.lineWidth = 0.8 * state.scale;
+    ctx.fillStyle = palette.boneDark;
+    ctx.strokeStyle = palette.boneLight;
+    ctx.lineWidth = 1.0 * scale;
     ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(root.x, root.y);
+    ctx.lineTo(spearTip.x, spearTip.y);
+    ctx.strokeStyle = palette.coreLine;
+    ctx.lineWidth = 0.85 * scale;
     ctx.stroke();
   }
 
   private drawHead(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
-    const size = 1.2 * state.scale;
-    const head = this.stations[0];
+    const size = 1.26 * state.scale;
+    const jaw = clamp(state.jawOpen ?? 0, 0, 1);
+
     ctx.save();
     ctx.translate(state.x, state.y);
     ctx.rotate(state.heading);
 
-    // Swept horns are independent curved Canvas paths, set behind the skull.
+    // 1. Dynamic split serrated mandibles (flare open when hunting/biting)
     for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(-1.5 * size, side * 4.2 * size);
+      ctx.rotate(side * (0.05 + jaw * 0.34));
+
       ctx.beginPath();
-      ctx.moveTo(-5.5 * size, side * 4.2 * size);
-      ctx.bezierCurveTo(-9 * size, side * 8.4 * size, -14.5 * size, side * 10.5 * size, -18 * size, side * 11.5 * size);
-      ctx.bezierCurveTo(-14.3 * size, side * 7.2 * size, -10 * size, side * 3.2 * size, -6.5 * size, side * 2.2 * size);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(5.5 * size, side * 3.1 * size);
+      ctx.quadraticCurveTo(14.5 * size, side * 3.4 * size, 21.5 * size, -side * 1.3 * size);
+      // 3 inward-facing serrated fang teeth along the inner mandible edge
+      ctx.lineTo(15.5 * size, -side * 0.3 * size);
+      ctx.lineTo(14.8 * size, -side * 1.6 * size);
+      ctx.lineTo(11.6 * size, -side * 0.1 * size);
+      ctx.lineTo(10.8 * size, -side * 1.3 * size);
+      ctx.lineTo(7.4 * size, side * 0.2 * size);
+      ctx.lineTo(6.5 * size, -side * 0.8 * size);
+      ctx.lineTo(2.0 * size, side * 0.6 * size);
       ctx.closePath();
-      ctx.fillStyle = palette.shadow;
-      ctx.strokeStyle = palette.highlight;
+      ctx.fillStyle = palette.boneDark;
+      ctx.strokeStyle = palette.boneLight;
+      ctx.lineWidth = 1.0 * size;
+      ctx.fill();
+      ctx.stroke();
+
+      // Razor mandible outer edge highlight
+      ctx.beginPath();
+      ctx.moveTo(5.5 * size, side * 3.1 * size);
+      ctx.quadraticCurveTo(14.5 * size, side * 3.4 * size, 21.5 * size, -side * 1.3 * size);
+      ctx.strokeStyle = palette.coreLine;
+      ctx.lineWidth = 0.85 * size;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    // 2. Swept cheek blades & long faceted occipital horns (behind cranium)
+    for (const side of [-1, 1]) {
+      // Cheek blade
+      ctx.beginPath();
+      ctx.moveTo(-2.5 * size, side * 5.2 * size);
+      ctx.lineTo(-10.5 * size, side * 9.6 * size);
+      ctx.lineTo(-7.2 * size, side * 4.5 * size);
+      ctx.closePath();
+      ctx.fillStyle = palette.bladeFill;
+      ctx.strokeStyle = palette.boneEdge;
       ctx.lineWidth = 0.85 * size;
       ctx.fill();
       ctx.stroke();
-    }
 
-    // Angular cranium, strong jawline, and tapered snout all share one skull.
-    ctx.beginPath();
-    ctx.moveTo(18 * size, 0);
-    ctx.lineTo(13.4 * size, -2.2 * size);
-    ctx.lineTo(9.2 * size, -5.1 * size);
-    ctx.lineTo(1.8 * size, -6.8 * size);
-    ctx.lineTo(-6.5 * size, -6.1 * size);
-    ctx.lineTo(-12.3 * size, -3.6 * size);
-    ctx.lineTo(-14 * size, 0);
-    ctx.lineTo(-12.3 * size, 3.6 * size);
-    ctx.lineTo(-6.5 * size, 6.1 * size);
-    ctx.lineTo(1.8 * size, 6.8 * size);
-    ctx.lineTo(9.2 * size, 5.1 * size);
-    ctx.lineTo(13.4 * size, 2.2 * size);
-    ctx.closePath();
-    ctx.fillStyle = palette.body;
-    ctx.strokeStyle = palette.bodyEdge;
-    ctx.lineWidth = 1.2 * size;
-    ctx.fill();
-    ctx.stroke();
-
-    // Brow plates and a lower jaw facet prevent the head from reading as a
-    // pasted-on icon while still keeping it rigid-ish.
-    for (const side of [-1, 1]) {
+      // Long swept occipital horn
       ctx.beginPath();
-      ctx.moveTo(11.8 * size, side * 1.7 * size);
-      ctx.lineTo(5.5 * size, side * 4.9 * size);
-      ctx.lineTo(-4.5 * size, side * 4.8 * size);
-      ctx.lineTo(1.8 * size, side * 1.8 * size);
+      ctx.moveTo(-5.8 * size, side * 4.4 * size);
+      ctx.bezierCurveTo(-11.0 * size, side * 8.2 * size, -17.5 * size, side * 10.6 * size, -23.5 * size, side * 11.0 * size);
+      ctx.bezierCurveTo(-17.8 * size, side * 7.4 * size, -12.2 * size, side * 4.2 * size, -8.5 * size, side * 2.4 * size);
       ctx.closePath();
-      ctx.fillStyle = palette.plane;
-      ctx.strokeStyle = 'rgba(173, 219, 255, 0.42)';
-      ctx.lineWidth = 0.65 * size;
+      ctx.fillStyle = palette.boneDark;
+      ctx.strokeStyle = palette.boneLight;
+      ctx.lineWidth = 1.0 * size;
       ctx.fill();
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.moveTo(6.3 * size, side * 3.1 * size);
-      ctx.lineTo(4.2 * size, side * 4.15 * size);
-      ctx.lineTo(3.2 * size, side * 3.35 * size);
+      ctx.moveTo(-8.2 * size, side * 5.2 * size);
+      ctx.quadraticCurveTo(-15.0 * size, side * 8.6 * size, -21.8 * size, side * 10.4 * size);
+      ctx.strokeStyle = palette.coreLine;
+      ctx.lineWidth = 0.7 * size;
+      ctx.stroke();
+    }
+
+    // 3. Angular faceted predator cranium & split spear rostrum
+    ctx.beginPath();
+    ctx.moveTo(21.0 * size, 0);
+    ctx.lineTo(14.5 * size, -2.0 * size);
+    ctx.lineTo(9.8 * size, -4.4 * size);
+    ctx.lineTo(3.5 * size, -6.8 * size);
+    ctx.lineTo(-4.2 * size, -6.2 * size);
+    ctx.lineTo(-8.2 * size, -4.4 * size);
+    ctx.lineTo(-12.2 * size, -5.0 * size);
+    ctx.lineTo(-14.0 * size, 0);
+    ctx.lineTo(-12.2 * size, 5.0 * size);
+    ctx.lineTo(-8.2 * size, 4.4 * size);
+    ctx.lineTo(-4.2 * size, 6.2 * size);
+    ctx.lineTo(3.5 * size, 6.8 * size);
+    ctx.lineTo(9.8 * size, 4.4 * size);
+    ctx.lineTo(14.5 * size, 2.0 * size);
+    ctx.closePath();
+    ctx.fillStyle = palette.boneDark;
+    ctx.strokeStyle = palette.boneLight;
+    ctx.lineWidth = 1.25 * size;
+    ctx.fill();
+    ctx.stroke();
+
+    // Brow armor plates & fierce glowing visor-slit eyes
+    for (const side of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(13.2 * size, side * 1.4 * size);
+      ctx.lineTo(4.2 * size, side * 5.8 * size);
+      ctx.lineTo(-5.0 * size, side * 5.0 * size);
+      ctx.lineTo(1.2 * size, side * 2.0 * size);
       ctx.closePath();
-      ctx.fillStyle = palette.eye;
+      ctx.fillStyle = palette.boneMid;
+      ctx.strokeStyle = palette.boneEdge;
+      ctx.lineWidth = 0.7 * size;
+      ctx.fill();
+      ctx.stroke();
+
+      // Visor eye glow + sharp slit core
+      ctx.beginPath();
+      ctx.moveTo(7.4 * size, side * 2.7 * size);
+      ctx.lineTo(3.4 * size, side * 4.7 * size);
+      ctx.lineTo(1.6 * size, side * 3.6 * size);
+      ctx.closePath();
+      ctx.fillStyle = palette.eyeGlow;
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(6.9 * size, side * 2.9 * size);
+      ctx.lineTo(3.5 * size, side * 4.4 * size);
+      ctx.lineTo(2.4 * size, side * 3.6 * size);
+      ctx.closePath();
+      ctx.fillStyle = palette.eyeCore;
       ctx.fill();
     }
 
+    // Central sagittal energy vent & nasal spear crest
     ctx.beginPath();
-    ctx.moveTo(16.5 * size, 0);
-    ctx.lineTo(10.5 * size, -1.35 * size);
-    ctx.lineTo(6.7 * size, 0);
-    ctx.lineTo(10.5 * size, 1.35 * size);
+    ctx.moveTo(17.8 * size, 0);
+    ctx.lineTo(10.2 * size, -1.2 * size);
+    ctx.lineTo(3.2 * size, 0);
+    ctx.lineTo(10.2 * size, 1.2 * size);
     ctx.closePath();
-    ctx.fillStyle = palette.shoulder;
-    ctx.strokeStyle = palette.highlight;
-    ctx.lineWidth = 0.65 * size;
+    ctx.fillStyle = palette.boneMid;
+    ctx.strokeStyle = palette.coreLine;
+    ctx.lineWidth = 0.7 * size;
     ctx.fill();
     ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0.8 * size, 0);
+    ctx.lineTo(-9.5 * size, 0);
+    ctx.strokeStyle = palette.coreLine;
+    ctx.lineWidth = 1.25 * size;
+    ctx.stroke();
+
     ctx.restore();
 
-    // Articulated chevron collar plate bridging the cranium base into the neck
+    // 4. Articulated cervical lock plate bridging cranium base into spine
     const s0 = this.stations[0];
     const s1 = this.stations[Math.min(2, this.stations.length - 1)];
-    const scuteFront = this.pointOnStation(s0, 3.5 * size, 0);
-    const scuteLeft = this.pointOnStation(s0, -1.2 * size, s0.width * 0.92);
-    const scuteRight = this.pointOnStation(s0, -1.2 * size, -s0.width * 0.92);
-    const scuteBack = this.pointOnStation(s1, -1 * size, 0);
+    const scuteFront = this.pointOnStation(s0, 3.2 * size, 0);
+    const scuteLeft = this.pointOnStation(s0, -1.5 * size, s0.width * 0.95);
+    const scuteRight = this.pointOnStation(s0, -1.5 * size, -s0.width * 0.95);
+    const scuteBack = this.pointOnStation(s1, -1.2 * size, 0);
     ctx.beginPath();
     ctx.moveTo(scuteFront.x, scuteFront.y);
     ctx.lineTo(scuteLeft.x, scuteLeft.y);
     ctx.lineTo(scuteBack.x, scuteBack.y);
     ctx.lineTo(scuteRight.x, scuteRight.y);
     ctx.closePath();
-    ctx.fillStyle = palette.shoulder;
-    ctx.strokeStyle = palette.highlight;
-    ctx.lineWidth = 0.65 * size;
+    ctx.fillStyle = palette.boneMid;
+    ctx.strokeStyle = palette.boneLight;
+    ctx.lineWidth = 0.75 * size;
     ctx.fill();
     ctx.stroke();
-  }
-
-  private stationAt(t: number) {
-    const index = Math.round(clamp(t, 0, 1) * (this.stations.length - 1));
-    return this.stations[index];
   }
 }
 
@@ -750,8 +815,6 @@ export function drawDragonGeometryPreview(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
-  // Use known target dimensions. Set them on the element first so layout
-  // resolves correctly (important for headless / ResizeObserver at zero size).
   const TARGET_W = 1040;
   const TARGET_H = 720;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -764,7 +827,6 @@ export function drawDragonGeometryPreview(canvas: HTMLCanvasElement) {
   canvas.height = Math.round(cssHeight * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Fill background so the canvas is visibly non-empty even if geometry clips.
   ctx.fillStyle = '#071d38';
   ctx.fillRect(0, 0, cssWidth, cssHeight);
 
@@ -788,7 +850,7 @@ export function drawDragonGeometryPreview(canvas: HTMLCanvasElement) {
 }
 
 function createPreviewState(pose: PreviewPose, centerX: number, centerY: number, scale: number): DragonCanvasRenderState {
-  const count = 33;
+  const count = 40;
   const spacing = 8.2 * scale;
   const bodyX = new Float32Array(count);
   const bodyY = new Float32Array(count);
@@ -813,6 +875,7 @@ function createPreviewState(pose: PreviewPose, centerX: number, centerY: number,
     stationCount: count,
     motionAmount: 0.46,
     wingPhase: 0.8,
+    jawOpen: pose === '45 degree turn' || pose === 'S curve' ? 0.82 : 0.08,
     isDark: true,
   };
 }
