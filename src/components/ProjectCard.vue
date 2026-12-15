@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { Github } from 'lucide-vue-next';
 import { useLanguage } from '../composables/useLanguage';
 import { translations } from '../data/translations';
@@ -16,6 +16,19 @@ const props = defineProps({
 });
 
 const { currentLanguage } = useLanguage();
+
+const imgRef = ref(null);
+const isImageLoaded = ref(false);
+
+const markImageLoaded = () => {
+  isImageLoaded.value = true;
+};
+
+onMounted(() => {
+  if (imgRef.value?.complete) {
+    isImageLoaded.value = true;
+  }
+});
 
 const descriptionText = computed(() => {
   if (typeof props.project.description === 'object' && props.project.description !== null) {
@@ -38,7 +51,7 @@ const altText = computed(() => {
       'group relative flex flex-col bg-surface border rounded-xl overflow-hidden shadow-lg hover:-translate-y-1.5 transition-all duration-300',
       isFlagship
         ? 'border-accent/40 hover:border-accent/80 shadow-accent/5'
-        : 'border-card-border hover:border-slate-700/80'
+        : 'border-card-border hover:border-accent/50 dark:hover:border-slate-700/80'
     ]"
   >
     <!-- Media Container -->
@@ -50,11 +63,22 @@ const altText = computed(() => {
           : 'aspect-[16/10] w-full'
       ]"
     >
+      <div
+        v-if="!isImageLoaded"
+        aria-hidden="true"
+        class="absolute inset-0 animate-pulse bg-slate-800/80"
+      ></div>
       <img
+        ref="imgRef"
         :src="project.imageUrl"
         :alt="altText"
+        loading="lazy"
+        decoding="async"
+        @load="markImageLoaded"
+        @error="markImageLoaded"
         :class="[
-          'transition-transform duration-500 ease-out',
+          'transition-all duration-500 ease-out',
+          isImageLoaded ? 'opacity-100' : 'opacity-0',
           project.mediaFit === 'contain'
             ? 'h-full w-auto max-h-full max-w-full object-contain group-hover:scale-[1.02]'
             : 'w-full h-full object-cover group-hover:scale-[1.03]'
@@ -96,6 +120,7 @@ const altText = computed(() => {
           <a
             :href="project.sourceUrl"
             target="_blank"
+            rel="noopener noreferrer"
             class="text-secondary hover:text-accent transition-colors duration-200 text-sm flex items-center gap-1.5"
           >
             <Github class="w-4 h-4" />

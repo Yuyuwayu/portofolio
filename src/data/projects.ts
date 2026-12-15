@@ -18,8 +18,8 @@ export const projects: Project[] = [
   {
     title: 'Doremi',
     description: {
-      id: 'Aplikasi bertenaga AI yang dibangun dengan Laravel dan Retrieval-Augmented Generation (RAG).',
-      en: 'AI-powered application built with Laravel and Retrieval-Augmented Generation (RAG).'
+      id: 'Aplikasi web berbasis AI yang dibangun dengan Laravel dan arsitektur Retrieval-Augmented Generation (RAG) untuk memberikan respons kontekstual yang lebih akurat berdasarkan basis pengetahuan.',
+      en: 'AI-powered web application built with Laravel and a Retrieval-Augmented Generation (RAG) architecture to deliver accurate, context-grounded responses from a knowledge base.'
     },
     imageUrl: '/projects/doremi.gif',
     technologies: ['Laravel', 'RAG'],

@@ -11,10 +11,13 @@ export const translations = {
   },
   hero: {
     greeting: { id: 'Halo, saya', en: 'Hello, I am' },
-    role: { id: 'Junior Web Developer', en: 'Junior Web Developer' },
+    role: {
+      id: 'Full-Stack Web & Applied AI Developer',
+      en: 'Full-Stack Web & Applied AI Developer'
+    },
     bio: {
-      id: 'Seorang mahasiswa dari Universitas Negeri Semarang yang bersemangat dalam dunia pengembangan web. Saya memiliki minat kuat pada pengembangan back-end dan front-end, dan selalu antusias untuk belajar teknologi baru serta berkontribusi dalam proyek-proyek yang menantang.',
-      en: 'A student from Universitas Negeri Semarang who is passionate about web development. I have a strong interest in both back-end and front-end development, always eager to learn new technologies and contribute to challenging projects.'
+      id: 'Fresh Graduate dari Universitas Negeri Semarang dengan fokus pada pengembangan web full-stack dan integrasi AI terapan. Berpengalaman membangun aplikasi end-to-end menggunakan Laravel, FastAPI, dan Vue.js—mulai dari sistem berbasis Computer Vision (YOLOv8, FaceNet), aplikasi RAG, hingga otomasi webhook.',
+      en: 'Fresh graduate from Universitas Negeri Semarang focused on full-stack web development and applied AI integration. Experienced in building end-to-end applications with Laravel, FastAPI, and Vue.js—ranging from Computer Vision systems (YOLOv8, FaceNet) and RAG applications to webhook-based automation.'
     },
     viewProjects: { id: 'Lihat Proyek Saya', en: 'View My Projects' },
     downloadCv: { id: 'Unduh CV', en: 'Download CV' }

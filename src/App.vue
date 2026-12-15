@@ -12,12 +12,36 @@ import { skills } from './data/skills';
 
 const { currentLanguage, toggleLanguage } = useLanguage();
 
+const getInitialDarkMode = () => {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem('isDarkMode');
+      if (saved !== null) return JSON.parse(saved);
+    } catch {
+      // fallback to default dark mode
+    }
+  }
+  return true;
+};
+
+const getLayoutMode = () => {
+  if (typeof window === 'undefined') return 'desktop';
+  if (window.innerWidth >= 1024) return 'desktop';
+  if (window.innerWidth >= 768) return 'tablet';
+  return 'mobile';
+};
+
 const particlesContainer = ref(null);
 const particleSystem = shallowRef(null);
 const heroCopy = ref(null);
-const isDarkMode = ref(true);
+const isDarkMode = ref(getInitialDarkMode());
+const layoutMode = ref(getLayoutMode());
 const prefersReducedMotion = ref(false);
 let reducedMotionQuery = null;
+
+const updateLayoutMode = () => {
+  layoutMode.value = getLayoutMode();
+};
 
 const updateReducedMotionPreference = ({ matches }) => {
   prefersReducedMotion.value = matches;
@@ -196,8 +220,8 @@ watch(particleOptions, (newOptions) => {
 });
 
 onMounted(async () => {
-  const savedTheme = localStorage.getItem('isDarkMode');
-  isDarkMode.value = savedTheme !== null ? JSON.parse(savedTheme) : true;
+  updateLayoutMode();
+  window.addEventListener('resize', updateLayoutMode, { passive: true });
   reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   prefersReducedMotion.value = reducedMotionQuery.matches;
   reducedMotionQuery.addEventListener('change', updateReducedMotionPreference);
@@ -219,6 +243,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', updateLayoutMode);
   reducedMotionQuery?.removeEventListener('change', updateReducedMotionPreference);
 });
 </script>
@@ -228,28 +253,57 @@ onBeforeUnmount(() => {
   <DragonCanvas :dark="isDarkMode" :safe-zone="heroCopy" :particle-system="particleSystem" />
 
   <div class="relative z-10 text-secondary">
-    <!-- Utility Controls: Language Switcher directly beside Theme Toggle -->
-    <div class="fixed top-6 right-6 z-30 flex items-center gap-2">
-      <!-- Language Switcher -->
-      <button
-        @click="toggleLanguage"
-        :aria-label="translations.nav.switchLanguage[currentLanguage]"
-        class="flex items-center gap-1.5 px-3 py-2 rounded-full bg-surface/80 backdrop-blur-sm transition-colors duration-300 border border-card-border hover:border-accent text-secondary hover:text-primary text-xs font-semibold shadow-sm"
-      >
-        <Globe class="w-4 h-4 text-accent" />
-        <span class="uppercase tracking-wider font-bold">{{ currentLanguage }}</span>
-      </button>
+    <!-- Utility Controls: Navigation Pill, Language Switcher, and Theme Toggle -->
+    <header class="fixed top-4 sm:top-6 inset-x-4 sm:inset-x-6 z-30 pointer-events-none">
+      <div class="pointer-events-auto ml-auto w-fit flex items-center gap-1.5 sm:gap-2">
+        <nav
+          aria-label="Primary"
+          class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-full bg-surface/80 backdrop-blur-md border border-card-border shadow-sm"
+        >
+          <a
+            href="#projects"
+            @click.prevent="scrollTo('#projects')"
+            class="px-3 py-1 rounded-full text-xs font-semibold text-secondary hover:text-accent transition-colors"
+          >
+            {{ translations.nav.projects[currentLanguage] }}
+          </a>
+          <a
+            href="#skills"
+            @click.prevent="scrollTo('#skills')"
+            class="px-3 py-1 rounded-full text-xs font-semibold text-secondary hover:text-accent transition-colors"
+          >
+            {{ translations.nav.skills[currentLanguage] }}
+          </a>
+          <a
+            href="#contact"
+            @click.prevent="scrollTo('#contact')"
+            class="px-3 py-1 rounded-full text-xs font-semibold text-secondary hover:text-accent transition-colors"
+          >
+            {{ translations.nav.contact[currentLanguage] }}
+          </a>
+        </nav>
 
-      <!-- Theme Toggle (preserving original design and scale) -->
-      <button
-        @click="isDarkMode = !isDarkMode"
-        :aria-label="isDarkMode ? translations.nav.themeDark[currentLanguage] : translations.nav.themeLight[currentLanguage]"
-        class="p-2 rounded-full bg-surface/80 backdrop-blur-sm transition-colors duration-300 border border-card-border hover:border-accent text-secondary hover:text-primary shadow-sm"
-      >
-        <Sun v-if="isDarkMode" class="w-6 h-6 text-yellow-500" />
-        <Moon v-else class="w-6 h-6 text-indigo-700" />
-      </button>
-    </div>
+        <!-- Language Switcher -->
+        <button
+          @click="toggleLanguage"
+          :aria-label="translations.nav.switchLanguage[currentLanguage]"
+          class="flex items-center gap-1.5 px-3 py-2 rounded-full bg-surface/80 backdrop-blur-sm transition-colors duration-300 border border-card-border hover:border-accent text-secondary hover:text-primary text-xs font-semibold shadow-sm"
+        >
+          <Globe class="w-4 h-4 text-accent" />
+          <span class="uppercase tracking-wider font-bold">{{ currentLanguage }}</span>
+        </button>
+
+        <!-- Theme Toggle (preserving original design and scale) -->
+        <button
+          @click="isDarkMode = !isDarkMode"
+          :aria-label="isDarkMode ? translations.nav.themeDark[currentLanguage] : translations.nav.themeLight[currentLanguage]"
+          class="p-2 rounded-full bg-surface/80 backdrop-blur-sm transition-colors duration-300 border border-card-border hover:border-accent text-secondary hover:text-primary shadow-sm"
+        >
+          <Sun v-if="isDarkMode" class="w-6 h-6 text-yellow-500" />
+          <Moon v-else class="w-6 h-6 text-indigo-700" />
+        </button>
+      </div>
+    </header>
 
     <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-16">
       <!-- Hero Section -->
@@ -275,6 +329,7 @@ onBeforeUnmount(() => {
             <a
               :href="personalInfo.cvUrl"
               target="_blank"
+              rel="noopener noreferrer"
               class="bg-transparent border border-accent text-accent hover:bg-accent hover:text-white font-semibold px-6 sm:px-8 py-3 rounded-lg shadow-md transition-all duration-300 text-sm sm:text-base inline-flex items-center justify-center"
             >
               {{ translations.hero.downloadCv[currentLanguage] }}
@@ -301,7 +356,7 @@ onBeforeUnmount(() => {
         <!-- Pinterest-Inspired Masonry Project Wall -->
         <div class="mt-12 md:mt-16">
           <!-- Desktop Layout (3 Columns): lg and above -->
-          <div class="hidden lg:grid lg:grid-cols-3 gap-6 items-start">
+          <div v-if="layoutMode === 'desktop'" class="grid grid-cols-3 gap-6 items-start">
             <!-- Column 1: Flagship Landscape (MyShuttle) + Secondary Landscape (Presensi) -->
             <div class="flex flex-col gap-6">
               <ProjectCard :project="projects[0]" :is-flagship="true" />
@@ -321,7 +376,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Tablet Layout (2 Columns): md to lg -->
-          <div class="hidden md:grid lg:hidden md:grid-cols-2 gap-6 items-start">
+          <div v-else-if="layoutMode === 'tablet'" class="grid grid-cols-2 gap-6 items-start">
             <!-- Column 1: Landscape (MyShuttle) + Portrait (WhatsApp Bot) -->
             <div class="flex flex-col gap-6">
               <ProjectCard :project="projects[0]" :is-flagship="true" />
@@ -337,7 +392,7 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- Mobile Layout (1 Column): below md -->
-          <div class="flex flex-col md:hidden gap-6">
+          <div v-else class="flex flex-col gap-6">
             <ProjectCard
               v-for="(project, index) in projects"
               :key="project.title"
@@ -393,6 +448,7 @@ onBeforeUnmount(() => {
             :key="social.name"
             :href="social.url"
             target="_blank"
+            rel="noopener noreferrer"
             :aria-label="social.name"
             class="text-secondary hover:text-accent transition-colors duration-300 p-2 rounded-lg hover:bg-slate-800/10 dark:hover:bg-slate-700/20"
           >

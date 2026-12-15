@@ -52,6 +52,7 @@ class DragonController {
   private travelPhase = 0;
   private motionAmount = 0;
   private wingPhase = 0;
+  private reducedMotion = false;
   private hasMoved = false;
   private isTracking = false;
   private isDark: boolean;
@@ -79,6 +80,10 @@ class DragonController {
 
   setDarkMode(isDark: boolean) {
     this.isDark = isDark;
+  }
+
+  setReducedMotion(reducedMotion: boolean) {
+    this.reducedMotion = reducedMotion;
   }
 
   setSafeRect(rect: Rect | null) {
@@ -158,8 +163,8 @@ class DragonController {
   }
 
   update(dt: number) {
-    const acceleration = 175 * this.scale;
-    const deceleration = 225 * this.scale;
+    const acceleration = (this.reducedMotion ? 115 : 175) * this.scale;
+    const deceleration = (this.reducedMotion ? 185 : 225) * this.scale;
     let desiredSpeed = 0;
     let headingError = 0;
 
@@ -179,11 +184,13 @@ class DragonController {
       if (distance > 0.01) {
         const desiredAngle = Math.atan2(dy, dx);
         headingError = this.wrapAngle(desiredAngle - this.angle);
-        const turnLimit = 2.05 * dt;
+        const turnLimit = (this.reducedMotion ? 1.45 : 2.05) * dt;
         this.angle += Math.max(-turnLimit, Math.min(turnLimit, headingError));
         const turnFactor = 0.48 + 0.52 * (1 - Math.min(Math.abs(headingError) / Math.PI, 1));
         const brakingSpeed = Math.sqrt(2 * deceleration * distance);
-        desiredSpeed = Math.min(this.maxSpeed, distance * 2.25, brakingSpeed) * turnFactor;
+        const speedScale = this.reducedMotion ? 0.65 : 1;
+        const approachRate = this.reducedMotion ? 1.75 : 2.25;
+        desiredSpeed = Math.min(this.maxSpeed * speedScale, distance * approachRate, brakingSpeed) * turnFactor;
       }
     }
 
@@ -205,10 +212,12 @@ class DragonController {
     }
 
     const desiredMotion = Math.min(1, this.speed / (46 * this.scale));
-    const settle = 1 - Math.exp(-dt * 4.2);
+    const settleRate = this.reducedMotion ? 2.8 : 4.2;
+    const settle = 1 - Math.exp(-dt * settleRate);
     this.motionAmount += (desiredMotion - this.motionAmount) * settle;
     // The wing clock follows flight energy, then naturally settles at rest.
-    this.wingPhase += dt * (0.55 + this.motionAmount * 3.1);
+    const wingRate = this.reducedMotion ? (0.32 + this.motionAmount * 1.9) : (0.55 + this.motionAmount * 3.1);
+    this.wingPhase += dt * wingRate;
     this.sampleBody();
   }
 
@@ -293,7 +302,8 @@ class DragonController {
       let x = this.point.x;
       let y = this.point.y;
 
-      const waveAmplitude = 2.8 * this.scale * this.motionAmount * (0.28 + 0.72 * i / (this.stationCount - 1));
+      const swayScale = this.reducedMotion ? 0.35 : 1;
+      const waveAmplitude = 2.8 * this.scale * this.motionAmount * swayScale * (0.28 + 0.72 * i / (this.stationCount - 1));
       const wave = Math.sin(this.travelPhase - distance * 0.055) * waveAmplitude;
 
       this.sampleTrail(Math.max(0, distance - this.pointSpacing * 2), this.point);
@@ -402,8 +412,6 @@ export function useDragonAnimation(
   let reducedMotionQuery: MediaQueryList | null = null;
   let onCapabilityChange: (() => void) | null = null;
 
-  const motionAllowed = () => import.meta.env.DEV || !reducedMotionQuery?.matches;
-
   const updateSafeZone = () => {
     if (!controller) return;
     const safeElement = getSafeZone();
@@ -448,11 +456,11 @@ export function useDragonAnimation(
 
   const scheduleIdlePoll = () => {
     const particleContainer = getParticleContainer();
-    if (!enabled || !motionAllowed() || !inViewport || document.hidden || !controller?.getInteractionFrame().hasMoved
+    if (!enabled || !inViewport || document.hidden || !controller?.getInteractionFrame().hasMoved
       || !particleContainer || particleContainer.destroyed || !particleContainer.animationStatus || idlePoll) return;
     idlePoll = window.setTimeout(() => {
       idlePoll = 0;
-      if (!enabled || !motionAllowed() || !inViewport || document.hidden || !controller || !context) return;
+      if (!enabled || !inViewport || document.hidden || !controller || !context) return;
       if (controller.needsAnimation()) {
         wake();
         return;
@@ -472,7 +480,7 @@ export function useDragonAnimation(
 
   const animate = (time: number) => {
     frame = 0;
-    if (!enabled || !motionAllowed() || !inViewport || !controller || !context || document.hidden) return;
+    if (!enabled || !inViewport || !controller || !context || document.hidden) return;
     const dt = lastTime ? Math.min(0.032, (time - lastTime) / 1000) : 1 / 60;
     lastTime = time;
     if (controller.needsAnimation()) controller.update(dt);
@@ -480,7 +488,7 @@ export function useDragonAnimation(
       getParticleContainer(),
       controller.getInteractionFrame(),
       time,
-      motionAllowed() && enabled && inViewport,
+      enabled && inViewport,
     );
     drawOnce();
     if (controller.needsAnimation() || particleInteraction.hasTransientEffects) {
@@ -496,7 +504,7 @@ export function useDragonAnimation(
       window.clearTimeout(idlePoll);
       idlePoll = 0;
     }
-    if (!frame && enabled && motionAllowed() && inViewport && !document.hidden) frame = requestAnimationFrame(animate);
+    if (!frame && enabled && inViewport && !document.hidden) frame = requestAnimationFrame(animate);
   };
 
   const resize = () => {
@@ -514,17 +522,19 @@ export function useDragonAnimation(
       canvas.height = pixelHeight;
       context?.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       controller = new DragonController(width, height, getDarkMode());
+      controller.setReducedMotion(reducedMotionQuery?.matches ?? false);
       updateSafeZone();
       drawOnce();
     } else if (controller) {
       controller.setDarkMode(getDarkMode());
+      controller.setReducedMotion(reducedMotionQuery?.matches ?? false);
       updateSafeZone();
       drawOnce();
     }
   };
 
   const onPointerMove = (event: PointerEvent) => {
-    if (!enabled || !motionAllowed() || !controller || event.pointerType === 'touch' || !canvasRef.value) return;
+    if (!enabled || !controller || event.pointerType === 'touch' || !canvasRef.value) return;
     const bounds = canvasRef.value.getBoundingClientRect();
     controller.setTarget(event.clientX - bounds.left, event.clientY - bounds.top);
     wake();
@@ -580,13 +590,8 @@ export function useDragonAnimation(
     reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     onCapabilityChange = () => {
       setEnabled(capabilityQuery!.matches);
-      if (motionAllowed()) wake();
-      else {
-        controller?.clearTarget();
-        stopFrame();
-        particleInteraction.clear();
-        drawOnce();
-      }
+      controller?.setReducedMotion(reducedMotionQuery!.matches);
+      if (enabled) wake();
     };
     capabilityQuery.addEventListener('change', onCapabilityChange);
     reducedMotionQuery.addEventListener('change', onCapabilityChange);

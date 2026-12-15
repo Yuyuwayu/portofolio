@@ -1,4 +1,18 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-primary: var(--text-primary);
+  --color-secondary: var(--text-secondary);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-card-border: var(--card-border);
+  --color-chip-bg: var(--chip-bg);
+  --color-chip-text: var(--chip-text);
+}
+
 /* Definisi variabel untuk tema terang (default) */
 :root {
   --background: #f8fafc; /* slate-50 */
