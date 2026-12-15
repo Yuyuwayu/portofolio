@@ -119,7 +119,7 @@ export class DragonParticleInteraction {
       const candidates = this.queryNearby(network, frame, pixelRatio);
       const headingX = Math.cos(frame.heading);
       const headingY = Math.sin(frame.heading);
-      const senseRange = 58 * frame.scale * frame.renderScale;
+      const senseRange = 82 * frame.scale * frame.renderScale;
 
       for (const particle of candidates) {
         if (this.consuming.has(particle.id) || particle.destroyed || particle.spawning || particle.unbreakable) continue;
@@ -132,8 +132,8 @@ export class DragonParticleInteraction {
           const dist = Math.hypot(dx, dy);
           if (dist > 1 && dist < senseRange) {
             const forwardDot = (dx * headingX + dy * headingY) / dist;
-            if (forwardDot > 0.35) {
-              nextJawTarget = Math.max(nextJawTarget, 0.88 * (1 - dist / senseRange) * forwardDot);
+            if (forwardDot > 0.28) {
+              nextJawTarget = Math.max(nextJawTarget, Math.min(1, 0.96 * (1 - dist / senseRange) * (0.4 + 0.6 * forwardDot)));
             }
           }
         }
@@ -313,14 +313,18 @@ export class DragonParticleInteraction {
   }
 
   private queryNearby(container: NetworkContainer, frame: DragonInteractionFrame, pixelRatio: number) {
-    let left = frame.x - 20 * frame.scale * frame.renderScale;
-    let right = frame.x + 20 * frame.scale * frame.renderScale;
-    let top = frame.y - 20 * frame.scale * frame.renderScale;
-    let bottom = frame.y + 20 * frame.scale * frame.renderScale;
-    const pectoralIndex = Math.min(frame.stationCount - 1, Math.round(0.17 * (frame.stationCount - 1)));
+    let left = frame.x - 24 * frame.scale * frame.renderScale;
+    let right = frame.x + 24 * frame.scale * frame.renderScale;
+    let top = frame.y - 24 * frame.scale * frame.renderScale;
+    let bottom = frame.y + 24 * frame.scale * frame.renderScale;
+    const pectoralIndex = Math.min(frame.stationCount - 1, Math.round(0.155 * (frame.stationCount - 1)));
+    const pelvicIndex = Math.min(frame.stationCount - 1, Math.round(0.52 * (frame.stationCount - 1)));
 
     for (let i = 0; i < frame.stationCount; i += 1) {
-      const radius = frame.bodyRadius[i] * frame.renderScale + (i === pectoralIndex ? 28 * frame.scale * frame.renderScale : 3);
+      let extra = 3;
+      if (i === pectoralIndex) extra = 34 * frame.scale * frame.renderScale;
+      else if (i === pelvicIndex) extra = 22 * frame.scale * frame.renderScale;
+      const radius = frame.bodyRadius[i] * frame.renderScale + extra;
       left = Math.min(left, frame.bodyX[i] - radius);
       right = Math.max(right, frame.bodyX[i] + radius);
       top = Math.min(top, frame.bodyY[i] - radius);
@@ -344,7 +348,7 @@ export class DragonParticleInteraction {
     const headDx = x - frame.x;
     const headDy = y - frame.y;
     const headDistance = headDx * headDx + headDy * headDy;
-    const headRadius = 13.5 * frame.scale * frame.renderScale + radius + 2.5;
+    const headRadius = 17 * frame.scale * frame.renderScale + radius + 3;
     if (headDistance <= headRadius * headRadius) {
       this.closest.x = frame.x;
       this.closest.y = frame.y;
@@ -423,16 +427,16 @@ export class DragonParticleInteraction {
     let impactT = 0;
     const edgeRadius = lineWidth * 0.5 + 2;
 
-    const pectoralIndex = Math.round(0.17 * (frame.stationCount - 1));
-    const pelvicIndex = Math.round(0.55 * (frame.stationCount - 1));
+    const pectoralIndex = Math.round(0.155 * (frame.stationCount - 1));
+    const pelvicIndex = Math.round(0.52 * (frame.stationCount - 1));
 
     for (let i = 1; i < frame.stationCount; i += 1) {
       const radius = Math.max(frame.bodyRadius[i - 1], frame.bodyRadius[i]) * frame.renderScale + edgeRadius;
       this.segmentDistance(ax, ay, bx, by, frame.bodyX[i - 1], frame.bodyY[i - 1], frame.bodyX[i], frame.bodyY[i], this.segmentHit);
       let effectiveRadius = radius;
-      if (i === pectoralIndex || i - 1 === pectoralIndex) effectiveRadius = Math.max(effectiveRadius, 27 * frame.scale * frame.renderScale + edgeRadius);
-      if (i === pelvicIndex || i - 1 === pelvicIndex) effectiveRadius = Math.max(effectiveRadius, 15 * frame.scale * frame.renderScale + edgeRadius);
-      if (i === 1) effectiveRadius = Math.max(effectiveRadius, 14 * frame.scale * frame.renderScale + edgeRadius);
+      if (i === pectoralIndex || i - 1 === pectoralIndex) effectiveRadius = Math.max(effectiveRadius, 34 * frame.scale * frame.renderScale + edgeRadius);
+      if (i === pelvicIndex || i - 1 === pelvicIndex) effectiveRadius = Math.max(effectiveRadius, 22 * frame.scale * frame.renderScale + edgeRadius);
+      if (i === 1) effectiveRadius = Math.max(effectiveRadius, 18 * frame.scale * frame.renderScale + edgeRadius);
       if (this.segmentHit.distanceSquared <= effectiveRadius * effectiveRadius && this.segmentHit.distanceSquared < bestDistance) {
         bestDistance = this.segmentHit.distanceSquared;
         impactT = this.segmentHit.edgeT;

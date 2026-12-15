@@ -4,12 +4,12 @@ import { DragonProceduralRenderer } from './dragonProceduralRenderer';
 
 type Rect = { left: number; top: number; right: number; bottom: number };
 
-const HISTORY_SIZE = 1024;
-const MAX_BODY_POINTS = 48;
+const MAX_BODY_POINTS = 64;
 
 class DragonController {
-  private readonly historyX = new Float32Array(HISTORY_SIZE);
-  private readonly historyY = new Float32Array(HISTORY_SIZE);
+  private readonly rawX = new Float32Array(MAX_BODY_POINTS);
+  private readonly rawY = new Float32Array(MAX_BODY_POINTS);
+  private readonly rawAngle = new Float32Array(MAX_BODY_POINTS);
   private readonly bodyX = new Float32Array(MAX_BODY_POINTS);
   private readonly bodyY = new Float32Array(MAX_BODY_POINTS);
   private readonly bodyAngle = new Float32Array(MAX_BODY_POINTS);
@@ -29,12 +29,9 @@ class DragonController {
     bodySpacing: 1,
     hasMoved: false,
   };
-  private readonly point = { x: 0, y: 0 };
   private readonly routeX = new Float32Array(3);
   private readonly routeY = new Float32Array(3);
 
-  private historyIndex = 0;
-  private trailCarry = 0;
   private routeCount = 0;
   private routeIndex = 0;
   private targetX = 0;
@@ -44,19 +41,19 @@ class DragonController {
   private width: number;
   private height: number;
   private scale: number;
-  private pointSpacing: number;
   private bodySpacing: number;
   private stationCount: number;
   private maxSpeed: number;
-  private angle = -Math.PI / 2;
+  private angle = -Math.PI * 0.56;
   private speed = 0;
   private travelPhase = 0;
+  private breathPhase = 0;
+  private idleClock = 0;
   private motionAmount = 0;
   private wingPhase = 0;
-  private jawOpen = 0;
+  private jawOpen = 0.12;
   private externalJawTarget = 0;
   private turnIntensity = 0;
-  private reducedMotion = false;
   private hasMoved = false;
   private isTracking = false;
   private isDark: boolean;
@@ -71,23 +68,18 @@ class DragonController {
     this.width = width;
     this.height = height;
     this.scale = width < 1024 ? 0.74 : 1;
-    this.pointSpacing = 2.6 * this.scale;
-    this.bodySpacing = (width < 1024 ? 7.4 : 8.2) * this.scale;
-    this.stationCount = width < 1024 ? 32 : 40;
-    this.maxSpeed = (width < 1024 ? 102 : 140) * this.scale;
+    this.bodySpacing = (width < 1024 ? 7.2 : 8.8) * this.scale;
+    this.stationCount = width < 1024 ? 44 : 58;
+    this.maxSpeed = (width < 1024 ? 205 : 290) * this.scale;
     this.isDark = isDark;
 
-    this.x = Math.min(width - 34 * this.scale, Math.max(width * 0.79, width - 410 * this.scale));
-    this.y = height * 0.53;
-    this.seedHistory();
+    this.x = Math.min(width - 48 * this.scale, Math.max(width * 0.78, width - 420 * this.scale));
+    this.y = height * 0.48;
+    this.seedChain();
   }
 
   setDarkMode(isDark: boolean) {
     this.isDark = isDark;
-  }
-
-  setReducedMotion(reducedMotion: boolean) {
-    this.reducedMotion = reducedMotion;
   }
 
   setExternalJawTarget(target: number) {
@@ -99,10 +91,10 @@ class DragonController {
     const firstSafeRect = Boolean(rect && !this.safePositionInitialized);
     if (firstSafeRect) this.safePositionInitialized = true;
     if (rect && firstSafeRect && !this.hasMoved && !this.isTracking) {
-      const openSideX = Math.min(this.width - 34 * this.scale, rect.right + 26 * this.scale);
+      const openSideX = Math.min(this.width - 48 * this.scale, rect.right + 30 * this.scale);
       if (openSideX > this.x) {
         this.x = openSideX;
-        this.seedHistory();
+        this.seedChain();
       }
     }
   }
@@ -165,22 +157,22 @@ class DragonController {
     frame.scale = this.scale;
     frame.renderScale = this.width >= 1024 ? 1.27 : 1;
     frame.stationCount = this.stationCount;
-    frame.frontCount = Math.min(this.stationCount, Math.ceil(138 * this.scale / this.bodySpacing) + 1);
+    frame.frontCount = Math.min(this.stationCount, Math.ceil(160 * this.scale / this.bodySpacing) + 1);
     frame.bodySpacing = this.bodySpacing;
     frame.hasMoved = this.hasMoved;
     return frame;
   }
 
   update(dt: number) {
-    const acceleration = (this.reducedMotion ? 115 : 175) * this.scale;
-    const deceleration = (this.reducedMotion ? 185 : 225) * this.scale;
+    const acceleration = 390 * this.scale;
+    const deceleration = 440 * this.scale;
     let desiredSpeed = 0;
     let headingError = 0;
 
     if (this.isTracking && this.routeCount > 0) {
       while (this.routeIndex < this.routeCount - 1) {
         const routeDistance = this.distance(this.x, this.y, this.routeX[this.routeIndex], this.routeY[this.routeIndex]);
-        if (routeDistance > 16 * this.scale) break;
+        if (routeDistance > 20 * this.scale) break;
         this.routeIndex += 1;
       }
 
@@ -190,16 +182,15 @@ class DragonController {
       const dy = this.targetY - this.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
 
-      if (distance > 0.01) {
+      if (distance > 0.5) {
         const desiredAngle = Math.atan2(dy, dx);
         headingError = this.wrapAngle(desiredAngle - this.angle);
-        const turnLimit = (this.reducedMotion ? 1.45 : 2.05) * dt;
-        this.angle += Math.max(-turnLimit, Math.min(turnLimit, headingError));
-        const turnFactor = 0.48 + 0.52 * (1 - Math.min(Math.abs(headingError) / Math.PI, 1));
+        const lungeBoost = distance > 130 * this.scale ? 1.35 : 1.0;
+        const turnLimit = 4.3 * lungeBoost * dt;
+        this.angle = this.wrapAngle(this.angle + Math.max(-turnLimit, Math.min(turnLimit, headingError)));
+        const turnFactor = 0.42 + 0.58 * (1 - Math.min(Math.abs(headingError) / Math.PI, 1));
         const brakingSpeed = Math.sqrt(2 * deceleration * distance);
-        const speedScale = this.reducedMotion ? 0.65 : 1;
-        const approachRate = this.reducedMotion ? 1.75 : 2.25;
-        desiredSpeed = Math.min(this.maxSpeed * speedScale, distance * approachRate, brakingSpeed) * turnFactor;
+        desiredSpeed = Math.min(this.maxSpeed, distance * 3.1, brakingSpeed) * turnFactor;
       }
     }
 
@@ -210,39 +201,29 @@ class DragonController {
     const moveX = Math.cos(this.angle) * this.speed * dt;
     const moveY = Math.sin(this.angle) * this.speed * dt;
     const moveDistance = Math.sqrt(moveX * moveX + moveY * moveY);
-    if (moveDistance > 0) {
-      const oldX = this.x;
-      const oldY = this.y;
+    if (moveDistance > 0.01) {
       this.x += moveX;
       this.y += moveY;
-      this.appendTrail(oldX, oldY, moveX, moveY, moveDistance);
       this.hasMoved = true;
-      this.travelPhase += moveDistance * 0.048;
+      this.travelPhase += moveDistance * 0.052;
     }
 
-    const desiredMotion = Math.min(1, this.speed / (46 * this.scale));
-    const settleRate = this.reducedMotion ? 2.8 : 4.2;
-    const settle = 1 - Math.exp(-dt * settleRate);
-    this.motionAmount += (desiredMotion - this.motionAmount) * settle;
-    // The wing clock follows flight energy, then naturally settles at rest.
-    const wingRate = this.reducedMotion ? (0.32 + this.motionAmount * 1.9) : (0.55 + this.motionAmount * 3.1);
-    this.wingPhase += dt * wingRate;
+    this.idleClock += dt;
+    this.breathPhase += dt * (1.75 + this.motionAmount * 1.9);
 
-    const targetTurn = Math.min(1, Math.abs(headingError) / 1.1) * this.motionAmount;
-    this.turnIntensity += (targetTurn - this.turnIntensity) * (1 - Math.exp(-dt * 6));
-    const desiredJaw = Math.min(1, Math.max(this.externalJawTarget, this.motionAmount * 0.12 + this.turnIntensity * 0.22));
-    const jawRate = desiredJaw > this.jawOpen ? 14 : 11;
+    const desiredMotion = Math.min(1, this.speed / (68 * this.scale));
+    this.motionAmount += (desiredMotion - this.motionAmount) * (1 - Math.exp(-dt * 4.8));
+    this.wingPhase += dt * (0.7 + this.motionAmount * 3.4);
+
+    const targetTurn = Math.min(1, Math.abs(headingError) / 0.95) * this.motionAmount;
+    this.turnIntensity += (targetTurn - this.turnIntensity) * (1 - Math.exp(-dt * 6.5));
+    const idleSnarl = 0.10 + 0.05 * Math.sin(this.breathPhase * 0.85);
+    const lungeSnarl = this.motionAmount * 0.24 + this.turnIntensity * 0.28;
+    const desiredJaw = Math.min(1, Math.max(this.externalJawTarget, idleSnarl + lungeSnarl));
+    const jawRate = desiredJaw > this.jawOpen ? 16 : 11;
     this.jawOpen += (desiredJaw - this.jawOpen) * (1 - Math.exp(-dt * jawRate));
-    if (this.jawOpen < 0.005 && desiredJaw === 0) this.jawOpen = 0;
 
-    this.sampleBody();
-  }
-
-  needsAnimation() {
-    if (this.speed > 0.08 || this.motionAmount > 0.012) return true;
-    if (this.jawOpen > 0.015 || this.externalJawTarget > 0.015) return true;
-    if (!this.isTracking || this.routeCount === 0) return false;
-    return this.distance(this.x, this.y, this.routeX[this.routeIndex], this.routeY[this.routeIndex]) > 1.5;
+    this.updateIKChain(dt);
   }
 
   draw(ctx: CanvasRenderingContext2D) {
@@ -257,118 +238,97 @@ class DragonController {
       stationCount: this.stationCount,
       motionAmount: this.motionAmount,
       wingPhase: this.wingPhase,
+      travelPhase: this.travelPhase,
+      breathPhase: this.breathPhase,
       jawOpen: this.jawOpen,
       isDark: this.isDark,
     });
   }
 
-  private seedHistory() {
-    this.historyIndex = 0;
-    this.trailCarry = 0;
-    for (let i = 0; i < HISTORY_SIZE; i += 1) {
-      const distance = i * this.pointSpacing;
-      const index = (HISTORY_SIZE - i) % HISTORY_SIZE;
-      this.historyX[index] = this.x - Math.cos(this.angle) * distance;
-      this.historyY[index] = this.y - Math.sin(this.angle) * distance;
-    }
-    this.sampleBody();
-  }
+  private seedChain() {
+    const headAnchorDist = 17.5 * this.scale;
+    this.rawX[0] = this.x - Math.cos(this.angle) * headAnchorDist;
+    this.rawY[0] = this.y - Math.sin(this.angle) * headAnchorDist;
+    this.rawAngle[0] = this.angle;
 
-  private appendTrail(oldX: number, oldY: number, moveX: number, moveY: number, distance: number) {
-    let consumed = 0;
-    let toNextPoint = this.pointSpacing - this.trailCarry;
-
-    while (consumed + toNextPoint <= distance) {
-      consumed += toNextPoint;
-      this.historyIndex = (this.historyIndex + 1) % HISTORY_SIZE;
-      const fraction = consumed / distance;
-      this.historyX[this.historyIndex] = oldX + moveX * fraction;
-      this.historyY[this.historyIndex] = oldY + moveY * fraction;
-      this.trailCarry = 0;
-      toNextPoint = this.pointSpacing;
+    const last = Math.max(1, this.stationCount - 1);
+    for (let i = 1; i < this.stationCount; i += 1) {
+      const coilAngle = this.wrapAngle(this.angle + Math.sin(i * 0.13) * 0.42);
+      this.rawX[i] = this.rawX[i - 1] - Math.cos(coilAngle) * this.bodySpacing;
+      this.rawY[i] = this.rawY[i - 1] - Math.sin(coilAngle) * this.bodySpacing;
+      this.rawAngle[i] = coilAngle;
     }
 
-    this.trailCarry += distance - consumed;
-  }
-
-  private sampleTrail(distance: number, out: { x: number; y: number }) {
-    if (distance <= 0) {
-      out.x = this.x;
-      out.y = this.y;
-      return;
-    }
-
-    if (distance <= this.trailCarry && this.trailCarry > 0) {
-      const blend = distance / this.trailCarry;
-      out.x = this.x + (this.historyX[this.historyIndex] - this.x) * blend;
-      out.y = this.y + (this.historyY[this.historyIndex] - this.y) * blend;
-      return;
-    }
-
-    const units = Math.max(0, (distance - this.trailCarry) / this.pointSpacing);
-    const whole = Math.floor(units);
-    const blend = units - whole;
-    const newer = (this.historyIndex - whole + HISTORY_SIZE) % HISTORY_SIZE;
-    const older = (newer - 1 + HISTORY_SIZE) % HISTORY_SIZE;
-    out.x = this.historyX[newer] + (this.historyX[older] - this.historyX[newer]) * blend;
-    out.y = this.historyY[newer] + (this.historyY[older] - this.historyY[newer]) * blend;
-  }
-
-  private sampleBody() {
     for (let i = 0; i < this.stationCount; i += 1) {
-      const distance = i * this.bodySpacing;
-      this.sampleTrail(distance, this.point);
-      let x = this.point.x;
-      let y = this.point.y;
-
-      const swayScale = this.reducedMotion ? 0.35 : 1;
-      const waveAmplitude = 4.4 * this.scale * this.motionAmount * swayScale * (0.22 + 0.78 * i / (this.stationCount - 1));
-      const wave = Math.sin(this.travelPhase - distance * 0.046) * waveAmplitude;
-
-      this.sampleTrail(Math.max(0, distance - this.pointSpacing * 2), this.point);
-      const aheadX = this.point.x;
-      const aheadY = this.point.y;
-      this.sampleTrail(distance + this.pointSpacing * 2, this.point);
-      let tangentX = aheadX - this.point.x;
-      let tangentY = aheadY - this.point.y;
-      const tangentLength = Math.sqrt(tangentX * tangentX + tangentY * tangentY) || 1;
-      tangentX /= tangentLength;
-      tangentY /= tangentLength;
-
-      x += -tangentY * wave;
-      y += tangentX * wave;
-      this.bodyX[i] = x;
-      this.bodyY[i] = y;
-      this.bodyAngle[i] = Math.atan2(tangentY, tangentX);
-      this.bodyRadius[i] = this.radiusAt(distance);
+      this.bodyX[i] = this.rawX[i];
+      this.bodyY[i] = this.rawY[i];
+      this.bodyAngle[i] = this.rawAngle[i];
+      this.bodyRadius[i] = this.radiusAt(i / last);
     }
   }
 
-  private radiusAt(distance: number) {
-    const neckEnd = 26 * this.scale;
-    const torsoEnd = 148 * this.scale;
-    const tailEnd = (this.stationCount - 1) * this.bodySpacing;
+  private updateIKChain(dt: number) {
+    const headAnchorDist = 17.5 * this.scale;
+    this.rawX[0] = this.x - Math.cos(this.angle) * headAnchorDist;
+    this.rawY[0] = this.y - Math.sin(this.angle) * headAnchorDist;
+    this.rawAngle[0] = this.angle;
 
-    if (distance < neckEnd) {
-      const t = distance / neckEnd;
-      const eased = t * t * (3 - 2 * t);
-      return (4.5 + 3.0 * eased) * this.scale;
-    }
-    if (distance < torsoEnd) {
-      const t = (distance - neckEnd) / (torsoEnd - neckEnd);
-      const shoulder = 0.24;
-      if (t < shoulder) {
-        const rise = t / shoulder;
-        const eased = rise * rise * (3 - 2 * rise);
-        return (7.5 + 14.5 * eased) * this.scale;
+    const last = Math.max(1, this.stationCount - 1);
+    for (let i = 1; i < this.stationCount; i += 1) {
+      const ratio = i / last;
+      const swim = Math.sin(this.travelPhase - i * 0.23) * (0.16 + 0.84 * ratio) * this.motionAmount * 42 * this.scale * dt;
+      const idleTail = Math.sin(this.idleClock * 1.7 - i * 0.18) * Math.pow(ratio, 1.45) * (1 - this.motionAmount * 0.6) * 13.5 * this.scale * dt;
+      const lateral = swim + idleTail;
+
+      const nx = -Math.sin(this.rawAngle[i]);
+      const ny = Math.cos(this.rawAngle[i]);
+      const px = this.rawX[i] + nx * lateral;
+      const py = this.rawY[i] + ny * lateral;
+
+      const dx = this.rawX[i - 1] - px;
+      const dy = this.rawY[i - 1] - py;
+      let segAngle = Math.atan2(dy, dx);
+
+      if (i <= 5) {
+        const align = (1 - (i - 1) / 5) * 3.2 * dt;
+        segAngle = this.wrapAngle(segAngle + this.wrapAngle(this.rawAngle[i - 1] - segAngle) * Math.min(0.45, align));
       }
-      const fall = (t - shoulder) / (1 - shoulder);
-      const eased = fall * fall * (3 - 2 * fall);
-      return (22 - 12 * eased) * this.scale;
+
+      const maxBend = i <= 5 ? 0.115 : 0.175;
+      const bendDiff = Math.max(-maxBend, Math.min(maxBend, this.wrapAngle(segAngle - this.rawAngle[i - 1])));
+      segAngle = this.wrapAngle(this.rawAngle[i - 1] + bendDiff);
+
+      this.rawX[i] = this.rawX[i - 1] - Math.cos(segAngle) * this.bodySpacing;
+      this.rawY[i] = this.rawY[i - 1] - Math.sin(segAngle) * this.bodySpacing;
+      this.rawAngle[i] = segAngle;
     }
 
-    const t = Math.min(1, (distance - torsoEnd) / Math.max(1, tailEnd - torsoEnd));
-    return Math.max(0.5, 10 * Math.pow(1 - t, 1.15)) * this.scale;
+    for (let i = 0; i < this.stationCount; i += 1) {
+      this.bodyX[i] = this.rawX[i];
+      this.bodyY[i] = this.rawY[i];
+      this.bodyAngle[i] = this.rawAngle[i];
+      this.bodyRadius[i] = this.radiusAt(i / last);
+    }
+  }
+
+  private radiusAt(t: number) {
+    if (t < 0.11) {
+      const u = t / 0.11;
+      const eased = u * u * (3 - 2 * u);
+      return (5.8 + 11.2 * eased) * this.scale;
+    }
+    if (t < 0.22) {
+      const u = (t - 0.11) / 0.11;
+      const eased = u * u * (3 - 2 * u);
+      return (17.0 + 10.0 * eased) * this.scale;
+    }
+    if (t < 0.62) {
+      const u = (t - 0.22) / 0.40;
+      const eased = u * u * (3 - 2 * u);
+      return (27.0 - 17.5 * eased) * this.scale;
+    }
+    const u = Math.min(1, (t - 0.62) / 0.38);
+    return Math.max(0.8, 9.5 * Math.pow(1 - u, 1.15)) * this.scale;
   }
 
   private intersectsRect(x1: number, y1: number, x2: number, y2: number, rect: Rect) {
@@ -422,13 +382,11 @@ export function useDragonAnimation(
   let appRoot: HTMLElement | null = null;
   let frame = 0;
   let lastTime = 0;
-  let idlePoll = 0;
   let inViewport = true;
   let enabled = false;
   let resizeObserver: ResizeObserver | null = null;
   let intersectionObserver: IntersectionObserver | null = null;
   let capabilityQuery: MediaQueryList | null = null;
-  let reducedMotionQuery: MediaQueryList | null = null;
   let onCapabilityChange: (() => void) | null = null;
 
   const updateSafeZone = () => {
@@ -467,35 +425,8 @@ export function useDragonAnimation(
 
   const stopFrame = () => {
     if (frame) cancelAnimationFrame(frame);
-    if (idlePoll) window.clearTimeout(idlePoll);
     frame = 0;
-    idlePoll = 0;
     lastTime = 0;
-  };
-
-  const scheduleIdlePoll = () => {
-    const particleContainer = getParticleContainer();
-    if (!enabled || !inViewport || document.hidden || !controller?.getInteractionFrame().hasMoved
-      || !particleContainer || particleContainer.destroyed || !particleContainer.animationStatus || idlePoll) return;
-    idlePoll = window.setTimeout(() => {
-      idlePoll = 0;
-      if (!enabled || !inViewport || document.hidden || !controller || !context) return;
-      if (controller.needsAnimation()) {
-        wake();
-        return;
-      }
-
-      const interactionChanged = particleInteraction.update(
-        getParticleContainer(),
-        controller.getInteractionFrame(),
-        performance.now(),
-        true,
-      );
-      controller.setExternalJawTarget(particleInteraction.jawTarget);
-      if (interactionChanged || particleInteraction.hasTransientEffects) drawOnce();
-      if (particleInteraction.hasTransientEffects || particleInteraction.jawTarget > 0.02) wake();
-      else scheduleIdlePoll();
-    }, 90);
   };
 
   const animate = (time: number) => {
@@ -503,7 +434,7 @@ export function useDragonAnimation(
     if (!enabled || !inViewport || !controller || !context || document.hidden) return;
     const dt = lastTime ? Math.min(0.032, (time - lastTime) / 1000) : 1 / 60;
     lastTime = time;
-    if (controller.needsAnimation()) controller.update(dt);
+    controller.update(dt);
     particleInteraction.update(
       getParticleContainer(),
       controller.getInteractionFrame(),
@@ -512,19 +443,10 @@ export function useDragonAnimation(
     );
     controller.setExternalJawTarget(particleInteraction.jawTarget);
     drawOnce();
-    if (controller.needsAnimation() || particleInteraction.hasTransientEffects) {
-      frame = requestAnimationFrame(animate);
-    } else {
-      lastTime = 0;
-      scheduleIdlePoll();
-    }
+    frame = requestAnimationFrame(animate);
   };
 
   const wake = () => {
-    if (idlePoll) {
-      window.clearTimeout(idlePoll);
-      idlePoll = 0;
-    }
     if (!frame && enabled && inViewport && !document.hidden) frame = requestAnimationFrame(animate);
   };
 
@@ -543,12 +465,10 @@ export function useDragonAnimation(
       canvas.height = pixelHeight;
       context?.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
       controller = new DragonController(width, height, getDarkMode());
-      controller.setReducedMotion(reducedMotionQuery?.matches ?? false);
       updateSafeZone();
       drawOnce();
     } else if (controller) {
       controller.setDarkMode(getDarkMode());
-      controller.setReducedMotion(reducedMotionQuery?.matches ?? false);
       updateSafeZone();
       drawOnce();
     }
@@ -564,7 +484,6 @@ export function useDragonAnimation(
   const onPointerLeave = () => {
     if (!controller) return;
     controller.clearTarget();
-    wake();
   };
 
   const onVisibilityChange = () => {
@@ -608,14 +527,11 @@ export function useDragonAnimation(
     if (!appRoot || !context) return;
 
     capabilityQuery = window.matchMedia('(min-width: 640px)');
-    reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
     onCapabilityChange = () => {
       setEnabled(capabilityQuery!.matches);
-      controller?.setReducedMotion(reducedMotionQuery!.matches);
       if (enabled) wake();
     };
     capabilityQuery.addEventListener('change', onCapabilityChange);
-    reducedMotionQuery.addEventListener('change', onCapabilityChange);
 
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(canvas);
@@ -640,7 +556,6 @@ export function useDragonAnimation(
     intersectionObserver?.disconnect();
     if (onCapabilityChange) {
       capabilityQuery?.removeEventListener('change', onCapabilityChange);
-      reducedMotionQuery?.removeEventListener('change', onCapabilityChange);
     }
     window.removeEventListener('resize', resize);
     window.removeEventListener('scroll', updateSafeZone);
