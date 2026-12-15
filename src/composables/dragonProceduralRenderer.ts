@@ -1,3 +1,5 @@
+import { BehemothProceduralRenderer, type BehemothCanvasRenderState } from './behemothProceduralRenderer';
+
 export type DragonCanvasRenderState = {
   x: number;
   y: number;
@@ -11,6 +13,8 @@ export type DragonCanvasRenderState = {
   wingPhase: number;
   travelPhase?: number;
   breathPhase?: number;
+  chargeAmount?: number;
+  energyScale?: number;
   jawOpen?: number;
   isDark: boolean;
 };
@@ -612,16 +616,21 @@ export class DragonProceduralRenderer {
 
   private drawSpinalConduit(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
     const s = state.scale;
+    const charge = clamp(state.chargeAmount ?? 0, 0, 1);
+    const energy = clamp(state.energyScale ?? 1, 0.35, 1.35);
     const centers = this.stations.map((station) => ({ x: station.x, y: station.y }));
+
+    ctx.save();
+    if (energy < 0.9) ctx.globalAlpha *= clamp(energy + 0.15, 0.4, 1);
 
     ctx.beginPath();
     this.traceOpenSpline(ctx, centers);
     ctx.strokeStyle = palette.coreGlow;
-    ctx.lineWidth = 4.5 * s;
+    ctx.lineWidth = (4.5 + charge * 3.4) * s * energy;
     ctx.stroke();
 
     ctx.strokeStyle = palette.coreLine;
-    ctx.lineWidth = 1.25 * s;
+    ctx.lineWidth = (1.25 + charge * 0.55) * s * Math.max(0.65, energy);
     ctx.stroke();
 
     // Dual travelling plasma pulses along the spine
@@ -632,15 +641,16 @@ export class DragonProceduralRenderer {
         .map((station) => ({ x: station.x, y: station.y }));
       if (windowPoints.length >= 2) {
         ctx.save();
-        ctx.globalAlpha *= (state.jawOpen ?? 0) > 0.2 || state.motionAmount > 0.15 ? 0.95 : 0.6;
+        ctx.globalAlpha *= (charge > 0.15 ? 1.0 : ((state.jawOpen ?? 0) > 0.2 || state.motionAmount > 0.15 ? 0.95 : 0.6)) * Math.min(1, energy);
         ctx.beginPath();
         this.traceOpenSpline(ctx, windowPoints);
         ctx.strokeStyle = palette.eyeCore;
-        ctx.lineWidth = 2.1 * s;
+        ctx.lineWidth = (2.1 + charge * 0.8) * s * Math.max(0.65, energy);
         ctx.stroke();
         ctx.restore();
       }
     }
+    ctx.restore();
   }
 
   private drawVertebrae(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
@@ -787,18 +797,20 @@ export class DragonProceduralRenderer {
   private drawHead(ctx: CanvasRenderingContext2D, state: DragonCanvasRenderState, palette: Palette) {
     const size = 1.48 * state.scale;
     const jaw = clamp(state.jawOpen ?? 0.12, 0, 1);
+    const charge = clamp(state.chargeAmount ?? 0, 0, 1);
 
     ctx.save();
     ctx.translate(state.x, state.y);
     ctx.rotate(state.heading);
 
-    // 1. Throat plasma core glow when open maw is snarling/biting
-    if (jaw > 0.18) {
-      const glowAlpha = clamp((jaw - 0.18) / 0.82, 0, 1);
+    // 1. Throat plasma core glow when open maw is snarling/biting or lunging
+    if (jaw > 0.18 || charge > 0.2) {
+      const intensity = Math.max(jaw, charge);
+      const glowAlpha = clamp((intensity - 0.15) / 0.85, 0, 1);
       ctx.save();
-      ctx.globalAlpha *= glowAlpha * 0.7;
+      ctx.globalAlpha *= glowAlpha * 0.78;
       ctx.beginPath();
-      ctx.ellipse(9.5 * size, 0, 7.5 * size, 3.6 * size * jaw + 1.2 * size, 0, 0, Math.PI * 2);
+      ctx.ellipse(9.5 * size, 0, 7.5 * size, 3.6 * size * jaw + 1.4 * size, 0, 0, Math.PI * 2);
       ctx.fillStyle = palette.eyeGlow;
       ctx.fill();
       ctx.restore();
@@ -1042,23 +1054,103 @@ export function drawDragonGeometryPreview(canvas: HTMLCanvasElement) {
   ctx.fillStyle = '#071d38';
   ctx.fillRect(0, 0, cssWidth, cssHeight);
 
-  const names: PreviewPose[] = ['straight', 'shallow curve', '45 degree turn', '90 degree turn', 'S curve', 'circle', 'figure eight'];
+  const entries: Array<{ kind: 'leviathan' | 'behemoth'; pose: PreviewPose; label: string }> = [
+    { kind: 'leviathan', pose: 'straight', label: 'LEVIATHAN — STRAIGHT' },
+    { kind: 'leviathan', pose: '45 degree turn', label: 'LEVIATHAN — BITE TURN' },
+    { kind: 'leviathan', pose: 'S curve', label: 'LEVIATHAN — S CURVE' },
+    { kind: 'leviathan', pose: 'circle', label: 'LEVIATHAN — COIL' },
+    { kind: 'behemoth', pose: 'straight', label: 'BEHEMOTH — STRAIGHT' },
+    { kind: 'behemoth', pose: '45 degree turn', label: 'BEHEMOTH — BULL CHARGE' },
+    { kind: 'behemoth', pose: 'S curve', label: 'BEHEMOTH — STALKING' },
+  ];
   const columns = cssWidth < 760 ? 1 : cssWidth < 960 ? 2 : 3;
   const cellWidth = cssWidth / columns;
-  const cellHeight = cssHeight / Math.ceil(names.length / columns);
-  const renderer = new DragonProceduralRenderer();
+  const cellHeight = cssHeight / Math.ceil(entries.length / columns);
+  const leviathan = new DragonProceduralRenderer();
+  const behemoth = new BehemothProceduralRenderer();
 
-  names.forEach((name, index) => {
+  entries.forEach(({ kind, pose, label }, index) => {
     const column = index % columns;
     const row = Math.floor(index / columns);
     const centerX = column * cellWidth + cellWidth * 0.56;
     const centerY = row * cellHeight + cellHeight * 0.5;
-    const state = createPreviewState(name, centerX, centerY, Math.min(cellWidth, cellHeight) / 480);
-    renderer.draw(ctx, state);
-    ctx.fillStyle = '#9ec8ef';
+    const scale = Math.min(cellWidth, cellHeight) / 480;
+
+    if (kind === 'behemoth') {
+      const state = createBehemothPreviewState(pose, centerX, centerY, scale);
+      behemoth.draw(ctx, state);
+      ctx.fillStyle = '#fdba74';
+    } else {
+      const state = createPreviewState(pose, centerX, centerY, scale);
+      leviathan.draw(ctx, state);
+      ctx.fillStyle = '#9ec8ef';
+    }
     ctx.font = '12px ui-monospace, SFMono-Regular, Menlo, monospace';
-    ctx.fillText(name.toUpperCase(), column * cellWidth + 16, row * cellHeight + 22);
+    ctx.fillText(label, column * cellWidth + 16, row * cellHeight + 22);
   });
+}
+
+function createBehemothPreviewState(pose: PreviewPose, centerX: number, centerY: number, scale: number): BehemothCanvasRenderState {
+  const count = 26;
+  const spacing = 8.4 * scale;
+  const bodyX = new Float32Array(count);
+  const bodyY = new Float32Array(count);
+  const length = (count - 1) * spacing;
+
+  for (let index = 0; index < count; index += 1) {
+    const t = index / (count - 1);
+    const local = previewPoint(pose, t, length);
+    bodyX[index] = centerX + local.x;
+    bodyY[index] = centerY + local.y;
+  }
+  const dx = bodyX[0] - bodyX[1];
+  const dy = bodyY[0] - bodyY[1];
+  const renderScale = 1.27;
+  const originX = bodyX[0];
+  const originY = bodyY[0];
+
+  const legAt = (t: number, side: number, forward: number, lateral: number) => {
+    const idx = Math.round(t * (count - 1));
+    const prev = Math.max(0, idx - 1);
+    const next = Math.min(count - 1, idx + 1);
+    const tx = bodyX[prev] - bodyX[next];
+    const ty = bodyY[prev] - bodyY[next];
+    const mag = Math.hypot(tx, ty) || 1;
+    const ux = tx / mag;
+    const uy = ty / mag;
+    const nx = -uy;
+    const ny = ux;
+    const sx = originX + (bodyX[idx] - originX) * renderScale;
+    const sy = originY + (bodyY[idx] - originY) * renderScale;
+    const eff = scale * renderScale;
+    return {
+      footX: sx + ux * forward * eff + nx * side * lateral * eff,
+      footY: sy + uy * forward * eff + ny * side * lateral * eff,
+      lift: 0,
+    };
+  };
+
+  return {
+    x: bodyX[0],
+    y: bodyY[0],
+    heading: Math.atan2(dy, dx),
+    scale,
+    viewportWidth: 1200,
+    bodyX,
+    bodyY,
+    stationCount: count,
+    motionAmount: 0.72,
+    breathPhase: 0.8,
+    chargeAmount: pose === '45 degree turn' ? 0.95 : 0.15,
+    jawOpen: pose === '45 degree turn' ? 0.85 : 0.2,
+    legs: [
+      legAt(0.19, -1, 18, 54),
+      legAt(0.19, 1, 24, 54),
+      legAt(0.56, -1, 12, 46),
+      legAt(0.56, 1, 2, 46),
+    ],
+    isDark: true,
+  };
 }
 
 function createPreviewState(pose: PreviewPose, centerX: number, centerY: number, scale: number): DragonCanvasRenderState {

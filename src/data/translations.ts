@@ -2,12 +2,22 @@ import type { LocalizedString } from '../types/portfolio';
 
 export const translations = {
   nav: {
+    home: { id: 'Beranda', en: 'Home' },
     projects: { id: 'Proyek', en: 'Projects' },
     skills: { id: 'Keahlian', en: 'Skills' },
     contact: { id: 'Kontak', en: 'Contact' },
     themeDark: { id: 'Beralih ke mode terang', en: 'Switch to light mode' },
     themeLight: { id: 'Beralih ke mode gelap', en: 'Switch to dark mode' },
-    switchLanguage: { id: 'Ganti bahasa', en: 'Switch language' }
+    switchLanguage: { id: 'Ganti bahasa', en: 'Switch language' },
+    switchTheme: { id: 'Ganti tema mitologi', en: 'Switch mythology theme' },
+    summonRival: { id: 'Panggil lawan AI', en: 'Summon AI rival' },
+    dismissRival: { id: 'Hentikan duel', en: 'End duel' },
+    duelActive: { id: 'Duel Aktif', en: 'Duel Active' },
+    arenaModeOn: { id: 'Mode Arena layar penuh', en: 'Full-screen Arena mode' },
+    arenaModeOff: { id: 'Tampilkan panel konten', en: 'Show content panel' },
+    arenaLabel: { id: 'Arena', en: 'Arena' },
+    lockTaiji: { id: 'Kunci formasi melingkar Yin-Yang', en: 'Lock circular Yin-Yang formation' },
+    unlockTaiji: { id: 'Lepas formasi melingkar Yin-Yang', en: 'Release circular Yin-Yang formation' }
   },
   hero: {
     greeting: { id: 'Halo, saya', en: 'Hello, I am' },
@@ -23,34 +33,35 @@ export const translations = {
     downloadCv: { id: 'Unduh CV', en: 'Download CV' }
   },
   projects: {
-    titlePrefix: { id: 'Proyek', en: 'Projects' },
-    titleSuffix: { id: ' yang Pernah Saya Buat', en: ' I Have Built' },
+    title: { id: 'Proyek Pilihan', en: 'Selected Projects' },
     subtitle: {
       id: 'Berikut adalah beberapa proyek pilihan yang menunjukkan keahlian dan minat saya.',
       en: 'Here are selected projects showcasing my skills and technical interests.'
     },
-    flagship: { id: 'Proyek Utama', en: 'Flagship' },
-    sourceCode: { id: 'Kode', en: 'Code' }
+    sourceCode: { id: 'Kode Sumber', en: 'Source Code' },
+    prev: { id: 'Proyek sebelumnya', en: 'Previous project' },
+    next: { id: 'Proyek berikutnya', en: 'Next project' }
   },
   skills: {
-    titlePrefix: { id: 'Keterampilan', en: 'Skills' },
-    titleSuffix: { id: ' & Teknologi', en: ' & Technologies' },
+    title: { id: 'Keahlian & Teknologi', en: 'Skills & Technologies' },
     subtitle: {
       id: 'Teknologi dan alat yang terbukti digunakan dalam proyek-proyek yang saya kembangkan.',
       en: 'Technologies and tools proven and applied in the projects I have developed.'
     }
   },
   contact: {
-    title: { id: 'Mari Terhubung!', en: "Let's Connect!" },
+    title: { id: 'Mari Terhubung', en: 'Get in Touch' },
     subtitle: {
       id: 'Saya selalu terbuka untuk diskusi, kolaborasi, atau peluang baru.',
       en: 'I am always open to discussions, collaborations, or new opportunities.'
     },
-    button: { id: 'Hubungi Saya', en: 'Get In Touch' }
+    button: { id: 'Kirim Email', en: 'Send Email' }
   },
   footer: {
-    builtWith: { id: 'Dibuat dengan', en: 'Built with' },
-    usingVue: { id: 'menggunakan Vue.js.', en: 'using Vue.js.' }
+    arenaViewHint: {
+      id: 'Mode Arena — klik ikon mata atau menu untuk kembali',
+      en: 'Arena Mode — click the eye icon or any menu link to return'
+    }
   }
 } as const;
 

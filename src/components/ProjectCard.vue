@@ -48,7 +48,7 @@ const altText = computed(() => {
 <template>
   <div
     :class="[
-      'group relative flex flex-col bg-surface border rounded-xl overflow-hidden shadow-lg hover:-translate-y-1.5 transition-all duration-300',
+      'group relative flex flex-col bg-surface border rounded-xl overflow-hidden [contain:layout_paint] shadow-lg hover:-translate-y-1.5 transition-[transform,border-color,box-shadow] duration-300',
       isFlagship
         ? 'border-accent/40 hover:border-accent/80 shadow-accent/5'
         : 'border-card-border hover:border-accent/50 dark:hover:border-slate-700/80'
@@ -77,7 +77,7 @@ const altText = computed(() => {
         @load="markImageLoaded"
         @error="markImageLoaded"
         :class="[
-          'transition-all duration-500 ease-out',
+          'transition-[opacity,transform] duration-500 ease-out',
           isImageLoaded ? 'opacity-100' : 'opacity-0',
           project.mediaFit === 'contain'
             ? 'h-full w-auto max-h-full max-w-full object-contain group-hover:scale-[1.02]'

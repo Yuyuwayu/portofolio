@@ -2,15 +2,17 @@
 import { ref, shallowRef, onMounted, onBeforeUnmount, computed, watchEffect, watch } from 'vue';
 import { tsParticles } from '@tsparticles/engine';
 import { loadSlim } from '@tsparticles/slim';
-import { Github, Linkedin, Sun, Moon, Globe, Heart } from 'lucide-vue-next';
+import { Github, Linkedin, Sun, Moon, ArrowUpRight, Eye, EyeOff } from 'lucide-vue-next';
 import DragonCanvas from './components/DragonCanvas.vue';
-import ProjectCard from './components/ProjectCard.vue';
+import ProjectShowcase from './components/ProjectShowcase.vue';
 import { useLanguage } from './composables/useLanguage';
+import { useTheme } from './composables/useTheme';
 import { translations, personalInfo } from './data/translations';
 import { projects } from './data/projects';
 import { skills } from './data/skills';
 
 const { currentLanguage, toggleLanguage } = useLanguage();
+const { currentTheme, activeTheme, cycleTheme, isDuelMode, isTaijiLocked, isPairActionActive, togglePairAction } = useTheme();
 
 const getInitialDarkMode = () => {
   if (typeof window !== 'undefined') {
@@ -24,24 +26,63 @@ const getInitialDarkMode = () => {
   return true;
 };
 
-const getLayoutMode = () => {
-  if (typeof window === 'undefined') return 'desktop';
-  if (window.innerWidth >= 1024) return 'desktop';
-  if (window.innerWidth >= 768) return 'tablet';
-  return 'mobile';
+const VALID_TABS = new Set(['home', 'projects', 'skills', 'contact']);
+
+const getInitialTab = () => {
+  if (typeof window !== 'undefined') {
+    const hash = window.location.hash.replace('#', '');
+    if (VALID_TABS.has(hash)) return hash;
+  }
+  return 'home';
 };
 
 const particlesContainer = ref(null);
 const particleSystem = shallowRef(null);
 const heroCopy = ref(null);
+const activeTab = ref(getInitialTab());
+const isArenaView = ref(false);
 const isDarkMode = ref(getInitialDarkMode());
-const layoutMode = ref(getLayoutMode());
 const prefersReducedMotion = ref(false);
 let reducedMotionQuery = null;
 
-const updateLayoutMode = () => {
-  layoutMode.value = getLayoutMode();
+const setTab = (tab) => {
+  if (!VALID_TABS.has(tab)) return;
+  isArenaView.value = false;
+  activeTab.value = tab;
+  if (typeof window !== 'undefined') {
+    const nextUrl = tab === 'home' ? window.location.pathname : `#${tab}`;
+    window.history.replaceState(null, '', nextUrl);
+  }
 };
+
+const toggleArenaView = () => {
+  isArenaView.value = !isArenaView.value;
+};
+
+const isAmbientArena = computed(() => !isArenaView.value && activeTab.value !== 'home');
+
+const currentSafeZone = computed(() =>
+  !isArenaView.value && activeTab.value === 'home' ? heroCopy.value : null
+);
+
+const activeGuardianKind = computed(() =>
+  !isDarkMode.value && activeTheme.value.lightGuardian
+    ? activeTheme.value.lightGuardian
+    : activeTheme.value.guardian
+);
+
+const activeRivalKind = computed(() =>
+  !isDarkMode.value && activeTheme.value.lightRival
+    ? activeTheme.value.lightRival
+    : activeTheme.value.rival
+);
+
+const hudTabs = computed(() => [
+  { id: 'home', label: translations.nav.home[currentLanguage.value] },
+  { id: 'projects', label: translations.nav.projects[currentLanguage.value] },
+  { id: 'skills', label: translations.nav.skills[currentLanguage.value] },
+  { id: 'contact', label: translations.nav.contact[currentLanguage.value] },
+]);
 
 const updateReducedMotionPreference = ({ matches }) => {
   prefersReducedMotion.value = matches;
@@ -94,9 +135,10 @@ const compactConstellationAnchors = [
   ['serpent', 72, 84, 1.3],
 ];
 
-const constellationStars = (anchors, dark, motionEnabled, linkDistance) => {
-  const starColor = dark ? '#a9c2d4' : '#5c7895';
-  const lineColor = dark ? '#6e96b3' : '#6887a3';
+const constellationStars = (anchors, theme, dark, motionEnabled, linkDistance) => {
+  const mode = dark ? 'dark' : 'light';
+  const starColor = theme.particles.starColor[mode];
+  const lineColor = theme.particles.lineColor[mode];
 
   return anchors.map(([constellation, x, y, size]) => ({
     position: { x, y, mode: 'percent' },
@@ -121,82 +163,85 @@ const constellationStars = (anchors, dark, motionEnabled, linkDistance) => {
   }));
 };
 
-const particleOptions = computed(() => ({
-  manualParticles: constellationStars(constellationAnchors, isDarkMode.value, !prefersReducedMotion.value, 170),
-  background: {
-    color: {
-      value: isDarkMode.value ? '#020617' : '#f8fafc'
-    }
-  },
-  fpsLimit: 60,
-  interactivity: {
-    events: {
-      onClick: { enable: true, mode: 'push' },
-      onHover: { enable: true, mode: 'grab' },
-      resize: true
+const particleOptions = computed(() => {
+  const theme = activeTheme.value;
+  const mode = isDarkMode.value ? 'dark' : 'light';
+
+  return {
+    manualParticles: constellationStars(constellationAnchors, theme, isDarkMode.value, !prefersReducedMotion.value, 170),
+    background: {
+      color: {
+        value: theme.canvasBg[mode]
+      }
     },
-    modes: {
-      push: { quantity: 4 },
-      grab: {
-        distance: 86,
-        links: {
-          color: isDarkMode.value ? '#7397b1' : '#66829d',
-          opacity: 0.11,
+    fpsLimit: 60,
+    interactivity: {
+      events: {
+        onClick: { enable: true, mode: 'push' },
+        onHover: { enable: true, mode: 'grab' },
+        resize: true
+      },
+      modes: {
+        push: { quantity: 4 },
+        grab: {
+          distance: 86,
+          links: {
+            color: theme.particles.grabLineColor[mode],
+            opacity: 0.11,
+          },
+        },
+      }
+    },
+    particles: {
+      color: {
+        value: theme.particles.palette[mode]
+      },
+      links: {
+        enable: false,
+      },
+      move: {
+        direction: 'none',
+        enable: !prefersReducedMotion.value,
+        outModes: { default: 'out' },
+        random: true,
+        speed: 0.08,
+        straight: false
+      },
+      number: {
+        density: { enable: false },
+        value: 44
+      },
+      opacity: {
+        value: { min: 0.16, max: 0.52 },
+        animation: { enable: !prefersReducedMotion.value, speed: 0.12, sync: false },
+      },
+      shape: { type: 'circle' },
+      size: { value: { min: 0.65, max: 1.75 } }
+    },
+    responsive: [
+      {
+        maxWidth: 960,
+        mode: 'screen',
+        options: {
+          manualParticles: constellationStars(compactConstellationAnchors, theme, isDarkMode.value, !prefersReducedMotion.value, 120),
+          particles: { number: { value: 30 } },
         },
       },
-    }
-  },
-  particles: {
-    color: {
-      value: isDarkMode.value
-        ? ['#6f8fa8', '#8ca9bd', '#b1c5d2']
-        : ['#7188a0', '#58738f', '#849bae']
-    },
-    links: {
-      enable: false,
-    },
-    move: {
-      direction: 'none',
-      enable: !prefersReducedMotion.value,
-      outModes: { default: 'out' },
-      random: true,
-      speed: 0.08,
-      straight: false
-    },
-    number: {
-      density: { enable: false },
-      value: 44
-    },
-    opacity: {
-      value: { min: 0.16, max: 0.52 },
-      animation: { enable: !prefersReducedMotion.value, speed: 0.12, sync: false },
-    },
-    shape: { type: 'circle' },
-    size: { value: { min: 0.65, max: 1.75 } }
-  },
-  responsive: [
-    {
-      maxWidth: 960,
-      mode: 'screen',
-      options: {
-        manualParticles: constellationStars(compactConstellationAnchors, isDarkMode.value, !prefersReducedMotion.value, 120),
-        particles: { number: { value: 30 } },
-      },
-    },
-    {
-      maxWidth: 639,
-      mode: 'screen',
-      options: {
-        manualParticles: [],
-        particles: {
-          move: { enable: false },
-          number: { value: 22 },
+      {
+        maxWidth: 639,
+        mode: 'screen',
+        options: {
+          manualParticles: [],
+          particles: {
+            move: { enable: false },
+            number: { value: 22 },
+          },
         },
       },
-    },
-  ],
-  detectRetina: true
-}));
+    ],
+    detectRetina: false
+  };
+});
 
 const loadParticles = async (options) => {
   if (particlesContainer.value) {
@@ -208,265 +253,329 @@ const loadParticles = async (options) => {
   }
 };
 
-const scrollTo = (selector) => {
-  const element = document.querySelector(selector);
-  if (element) {
-    element.scrollIntoView({ behavior: 'smooth' });
-  }
-};
-
 watch(particleOptions, (newOptions) => {
   void loadParticles(newOptions);
 });
 
 onMounted(async () => {
-  updateLayoutMode();
-  window.addEventListener('resize', updateLayoutMode, { passive: true });
   reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   prefersReducedMotion.value = reducedMotionQuery.matches;
   reducedMotionQuery.addEventListener('change', updateReducedMotionPreference);
 
   await loadSlim(tsParticles);
   await loadParticles(particleOptions.value);
-
-  const observer = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.add('is-visible');
-      }
-    });
-  }, { threshold: 0.1 });
-
-  document.querySelectorAll('.scroll-target').forEach(el => {
-    observer.observe(el);
-  });
 });
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', updateLayoutMode);
   reducedMotionQuery?.removeEventListener('change', updateReducedMotionPreference);
 });
 </script>
 
 <template>
-  <div ref="particlesContainer" id="tsparticles" class="fixed w-full h-full top-0 left-0 -z-10"></div>
-  <DragonCanvas :dark="isDarkMode" :safe-zone="heroCopy" :particle-system="particleSystem" />
+  <div class="relative h-dvh w-screen overflow-hidden flex flex-col justify-between text-secondary">
+    <div ref="particlesContainer" id="tsparticles" class="fixed inset-0 -z-10 pointer-events-none [contain:strict]"></div>
+    <DragonCanvas
+      :dark="isDarkMode"
+      :guardian-kind="activeGuardianKind"
+      :rival-kind="activeRivalKind"
+      :duel-mode="isDuelMode"
+      :ambient-mode="isAmbientArena"
+      :taiji-locked="currentTheme === 'yinyang' && isTaijiLocked"
+      :bg-hex="isDarkMode ? activeTheme.canvasBg.dark : activeTheme.canvasBg.light"
+      :line-hex="isDarkMode ? activeTheme.particles.lineColor.dark : activeTheme.particles.lineColor.light"
+      :safe-zone="currentSafeZone"
+      :particle-system="particleSystem"
+    />
 
-  <div class="relative z-10 text-secondary">
-    <!-- Utility Controls: Navigation Pill, Language Switcher, and Theme Toggle -->
-    <header class="fixed top-4 sm:top-6 inset-x-4 sm:inset-x-6 z-30 pointer-events-none">
-      <div class="pointer-events-auto ml-auto w-fit flex items-center gap-1.5 sm:gap-2">
-        <nav
-          aria-label="Primary"
-          class="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-full bg-surface/80 backdrop-blur-md border border-card-border shadow-sm"
-        >
-          <a
-            href="#projects"
-            @click.prevent="scrollTo('#projects')"
-            class="px-3 py-1 rounded-full text-xs font-semibold text-secondary hover:text-accent transition-colors"
+    <!-- Top HUD Bar -->
+    <header class="relative z-30 shrink-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pointer-events-none">
+      <div class="flex items-center justify-between gap-4">
+        <!-- Left: Bare Wordmark + Clean Text Nav -->
+        <div class="pointer-events-auto flex items-baseline gap-8 lg:gap-10">
+          <button
+            type="button"
+            @click="setTab('home')"
+            class="text-primary font-bold text-base sm:text-lg tracking-tight hover:opacity-80 transition-opacity"
           >
-            {{ translations.nav.projects[currentLanguage] }}
-          </a>
-          <a
-            href="#skills"
-            @click.prevent="scrollTo('#skills')"
-            class="px-3 py-1 rounded-full text-xs font-semibold text-secondary hover:text-accent transition-colors"
-          >
-            {{ translations.nav.skills[currentLanguage] }}
-          </a>
-          <a
-            href="#contact"
-            @click.prevent="scrollTo('#contact')"
-            class="px-3 py-1 rounded-full text-xs font-semibold text-secondary hover:text-accent transition-colors"
-          >
-            {{ translations.nav.contact[currentLanguage] }}
-          </a>
-        </nav>
+            {{ personalInfo.nama.split(' ')[0] }}<span class="text-accent">.</span>
+          </button>
 
-        <!-- Language Switcher -->
-        <button
-          @click="toggleLanguage"
-          :aria-label="translations.nav.switchLanguage[currentLanguage]"
-          class="flex items-center gap-1.5 px-3 py-2 rounded-full bg-surface/80 backdrop-blur-sm transition-colors duration-300 border border-card-border hover:border-accent text-secondary hover:text-primary text-xs font-semibold shadow-sm"
-        >
-          <Globe class="w-4 h-4 text-accent" />
-          <span class="uppercase tracking-wider font-bold">{{ currentLanguage }}</span>
-        </button>
+          <nav aria-label="Primary" role="tablist" class="hidden sm:flex items-center gap-6 lg:gap-7">
+            <button
+              v-for="tab in hudTabs"
+              :key="tab.id"
+              type="button"
+              role="tab"
+              :aria-selected="!isArenaView && activeTab === tab.id"
+              @click="setTab(tab.id)"
+              :class="[
+                'relative py-1 text-sm transition-colors',
+                !isArenaView && activeTab === tab.id
+                  ? 'text-primary font-medium after:absolute after:inset-x-0 after:-bottom-0.5 after:h-[1.5px] after:bg-accent'
+                  : 'text-secondary hover:text-primary font-normal'
+              ]"
+            >
+              {{ tab.label }}
+            </button>
+          </nav>
+        </div>
 
-        <!-- Theme Toggle (preserving original design and scale) -->
-        <button
-          @click="isDarkMode = !isDarkMode"
-          :aria-label="isDarkMode ? translations.nav.themeDark[currentLanguage] : translations.nav.themeLight[currentLanguage]"
-          class="p-2 rounded-full bg-surface/80 backdrop-blur-sm transition-colors duration-300 border border-card-border hover:border-accent text-secondary hover:text-primary shadow-sm"
-        >
-          <Sun v-if="isDarkMode" class="w-6 h-6 text-yellow-500" />
-          <Moon v-else class="w-6 h-6 text-indigo-700" />
-        </button>
+        <!-- Right: Quiet Unified Inline Control Strip (No Floating Pills) -->
+        <div class="pointer-events-auto flex items-center text-xs text-secondary">
+          <!-- Mythology Theme Cycle -->
+          <button
+            type="button"
+            @click="cycleTheme"
+            :aria-label="translations.nav.switchTheme[currentLanguage]"
+            class="inline-flex items-center gap-1.5 py-1 px-1.5 hover:text-primary transition-colors font-medium"
+          >
+            <span class="w-1.5 h-1.5 rounded-full bg-accent"></span>
+            <span>{{ activeTheme.name[currentLanguage] }}</span>
+          </button>
+
+          <!-- Rival Duel / Yin-Yang Orbit Toggle -->
+          <span aria-hidden="true" class="hidden sm:inline-block mx-2 h-3.5 w-px bg-card-border"></span>
+          <button
+            type="button"
+            @click="togglePairAction"
+            :aria-label="
+              currentTheme === 'yinyang'
+                ? (isTaijiLocked ? translations.nav.unlockTaiji[currentLanguage] : translations.nav.lockTaiji[currentLanguage])
+                : (isDuelMode ? translations.nav.dismissRival[currentLanguage] : translations.nav.summonRival[currentLanguage])
+            "
+            :aria-pressed="isPairActionActive"
+            :class="[
+              'hidden sm:inline-flex items-center py-1 px-1.5 transition-colors',
+              isPairActionActive
+                ? 'text-accent font-semibold'
+                : 'text-secondary hover:text-primary font-medium'
+            ]"
+          >
+            {{ activeTheme.rivalCallout[currentLanguage] }}
+          </button>
+
+          <!-- Arena View Toggle -->
+          <span aria-hidden="true" class="hidden sm:inline-block mx-2 h-3.5 w-px bg-card-border"></span>
+          <button
+            type="button"
+            @click="toggleArenaView"
+            :aria-label="isArenaView ? translations.nav.arenaModeOff[currentLanguage] : translations.nav.arenaModeOn[currentLanguage]"
+            :aria-pressed="isArenaView"
+            :class="[
+              'hidden sm:inline-flex items-center p-1.5 transition-colors',
+              isArenaView ? 'text-accent' : 'text-secondary hover:text-primary'
+            ]"
+          >
+            <EyeOff v-if="isArenaView" class="w-4 h-4" />
+            <Eye v-else class="w-4 h-4" />
+          </button>
+
+          <!-- Language Toggle -->
+          <span aria-hidden="true" class="mx-2 h-3.5 w-px bg-card-border"></span>
+          <button
+            type="button"
+            @click="toggleLanguage"
+            :aria-label="translations.nav.switchLanguage[currentLanguage]"
+            class="py-1 px-1.5 uppercase tracking-wider font-medium text-secondary hover:text-primary transition-colors"
+          >
+            {{ currentLanguage }}
+          </button>
+
+          <!-- Dark / Light Mode Toggle (Monochrome, No Cartoon Yellow/Indigo) -->
+          <span aria-hidden="true" class="mx-1.5 h-3.5 w-px bg-card-border"></span>
+          <button
+            type="button"
+            @click="isDarkMode = !isDarkMode"
+            :aria-label="isDarkMode ? translations.nav.themeDark[currentLanguage] : translations.nav.themeLight[currentLanguage]"
+            class="p-1.5 text-secondary hover:text-primary transition-colors"
+          >
+            <Sun v-if="isDarkMode" class="w-4 h-4" />
+            <Moon v-else class="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </header>
 
-    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 md:py-16">
-      <!-- Hero Section -->
-      <section id="home" class="relative isolate min-h-[82vh] flex items-center py-12 md:py-20 scroll-target">
-        <div ref="heroCopy" class="relative z-10 max-w-3xl">
-          <div class="text-2xl font-bold text-primary tracking-wider mb-6 sm:mb-8">
-            {{ personalInfo.nama.split(' ')[0] }}<span class="text-accent">.</span>
-          </div>
-          <h2 class="text-accent font-semibold text-base sm:text-lg tracking-wide">{{ translations.hero.greeting[currentLanguage] }}</h2>
-          <h1 class="text-4xl sm:text-5xl md:text-6xl font-bold text-primary mt-2 tracking-tight">{{ personalInfo.nama }}</h1>
-          <h3 class="text-xl sm:text-2xl md:text-3xl font-semibold text-secondary mt-2.5 sm:mt-3">{{ translations.hero.role[currentLanguage] }}</h3>
-          <p class="mt-5 text-base sm:text-lg text-secondary max-w-2xl leading-relaxed">
-            {{ translations.hero.bio[currentLanguage] }}
-          </p>
-          <div class="mt-8 flex flex-wrap gap-4">
+    <!-- Center Single-Screen Viewport Stage -->
+    <main
+      :class="[
+        'relative z-10 flex-1 min-h-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 sm:py-4 flex items-center',
+        isArenaView ? 'pointer-events-none' : ''
+      ]"
+    >
+      <div
+        :class="[
+          'w-full max-h-full overflow-y-auto hud-scroll py-1',
+          isArenaView ? 'pointer-events-none' : 'pointer-events-auto'
+        ]"
+      >
+        <Transition name="hud-fade" mode="out-in">
+          <div v-if="isArenaView" key="arena-empty" class="hidden"></div>
+
+          <!-- Home Panel -->
+          <section v-else-if="activeTab === 'home'" key="home" ref="heroCopy" class="max-w-xl lg:max-w-2xl">
+            <h2 class="text-accent font-semibold text-base sm:text-lg tracking-wide">
+              {{ translations.hero.greeting[currentLanguage] }}
+            </h2>
+            <h1 class="text-4xl sm:text-5xl md:text-6xl font-bold text-primary mt-1.5 tracking-tight">
+              {{ personalInfo.nama }}
+            </h1>
+            <h3 class="text-xl sm:text-2xl md:text-3xl font-semibold text-secondary mt-2.5">
+              {{ translations.hero.role[currentLanguage] }}
+            </h3>
+            <p class="mt-4 text-sm sm:text-base md:text-lg text-secondary max-w-2xl leading-relaxed">
+              {{ translations.hero.bio[currentLanguage] }}
+            </p>
+            <div class="mt-6 sm:mt-7 flex flex-wrap items-center gap-3.5">
+              <button
+                type="button"
+                @click="setTab('projects')"
+                class="bg-primary text-background hover:opacity-90 font-medium px-5 py-2.5 rounded-md text-sm transition-opacity inline-flex items-center justify-center"
+              >
+                {{ translations.hero.viewProjects[currentLanguage] }}
+              </button>
+              <a
+                :href="personalInfo.cvUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="border border-card-border hover:border-primary/40 text-primary font-medium px-5 py-2.5 rounded-md text-sm transition-colors inline-flex items-center justify-center gap-1.5"
+              >
+                <span>{{ translations.hero.downloadCv[currentLanguage] }}</span>
+                <ArrowUpRight class="w-3.5 h-3.5 text-secondary" />
+              </a>
+              <div class="flex items-center gap-1.5 ml-1">
+                <a
+                  v-for="social in socialLinks"
+                  :key="social.name"
+                  :href="social.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  :aria-label="social.name"
+                  class="p-2 text-secondary hover:text-primary transition-colors"
+                >
+                  <component :is="social.component" class="w-5 h-5" />
+                </a>
+              </div>
+            </div>
+          </section>
+
+          <!-- Projects Panel -->
+          <ProjectShowcase v-else-if="activeTab === 'projects'" key="projects" :projects="projects" />
+
+          <!-- Skills Panel -->
+          <section v-else-if="activeTab === 'skills'" key="skills" class="max-w-4xl mx-auto">
+            <div class="mb-5 sm:mb-6">
+              <h2 class="text-2xl sm:text-3xl font-bold text-primary tracking-tight">
+                {{ translations.skills.title[currentLanguage] }}
+              </h2>
+              <p class="text-secondary mt-1 max-w-xl text-xs sm:text-sm">
+                {{ translations.skills.subtitle[currentLanguage] }}
+              </p>
+            </div>
+
+            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 sm:gap-3">
+              <div
+                v-for="skill in skills"
+                :key="skill.name"
+                class="flex items-center gap-3 px-3.5 py-2.5 bg-surface/70 border border-card-border hover:border-primary/30 rounded-lg [contain:layout_paint] transition-colors"
+              >
+                <img :src="skill.iconUrl" :alt="skill.name" loading="lazy" decoding="async" class="w-6 h-6 sm:w-7 sm:h-7 object-contain shrink-0">
+                <span class="text-primary font-medium text-xs sm:text-sm leading-tight">{{ skill.name }}</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Contact Panel -->
+          <section v-else key="contact" class="max-w-xl">
+            <h2 class="text-3xl sm:text-4xl font-bold text-primary tracking-tight">
+              {{ translations.contact.title[currentLanguage] }}
+            </h2>
+            <p class="text-secondary mt-3 text-sm sm:text-base leading-relaxed">
+              {{ translations.contact.subtitle[currentLanguage] }}
+            </p>
             <a
-              href="#projects"
-              @click.prevent="scrollTo('#projects')"
-              class="bg-primary text-background hover:opacity-90 font-semibold px-6 sm:px-8 py-3 rounded-lg shadow-md transition-all duration-300 transform hover:scale-[1.02] border border-accent text-sm sm:text-base inline-flex items-center justify-center"
+              :href="'mailto:' + personalInfo.email"
+              class="mt-5 inline-block text-base sm:text-lg font-medium text-primary underline decoration-accent/60 underline-offset-4 hover:decoration-accent transition-colors break-all"
             >
-              {{ translations.hero.viewProjects[currentLanguage] }}
+              {{ personalInfo.email }}
             </a>
-            <a
-              :href="personalInfo.cvUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="bg-transparent border border-accent text-accent hover:bg-accent hover:text-white font-semibold px-6 sm:px-8 py-3 rounded-lg shadow-md transition-all duration-300 text-sm sm:text-base inline-flex items-center justify-center"
-            >
-              {{ translations.hero.downloadCv[currentLanguage] }}
-            </a>
-          </div>
-        </div>
-      </section>
 
-      <!-- Projects Section (Masonry Wall) -->
-      <section id="projects" class="py-20 md:py-28 scroll-target relative">
-        <!-- Subtle ambient star points -->
-        <div class="pointer-events-none absolute top-10 right-8 w-1.5 h-1.5 rounded-full bg-slate-300/20 blur-[0.5px] hidden sm:block"></div>
-        <div class="pointer-events-none absolute bottom-12 left-6 w-1 h-1 rounded-full bg-slate-300/20 blur-[0.5px] hidden sm:block"></div>
-
-        <div class="text-center">
-          <h2 class="text-3xl md:text-4xl font-bold text-primary tracking-tight">
-            <span class="text-accent">{{ translations.projects.titlePrefix[currentLanguage] }}</span>{{ translations.projects.titleSuffix[currentLanguage] }}
-          </h2>
-          <p class="text-secondary mt-3 max-w-2xl mx-auto text-base">
-            {{ translations.projects.subtitle[currentLanguage] }}
-          </p>
-        </div>
-
-        <!-- Pinterest-Inspired Masonry Project Wall -->
-        <div class="mt-12 md:mt-16">
-          <!-- Desktop Layout (3 Columns): lg and above -->
-          <div v-if="layoutMode === 'desktop'" class="grid grid-cols-3 gap-6 items-start">
-            <!-- Column 1: Flagship Landscape (MyShuttle) + Secondary Landscape (Presensi) -->
-            <div class="flex flex-col gap-6">
-              <ProjectCard :project="projects[0]" :is-flagship="true" />
-              <ProjectCard :project="projects[3]" />
+            <div class="mt-7 flex flex-wrap items-center gap-5 text-sm font-medium">
+              <a
+                :href="'mailto:' + personalInfo.email"
+                class="bg-primary text-background hover:opacity-90 px-5 py-2.5 rounded-md transition-opacity inline-flex items-center"
+              >
+                {{ translations.contact.button[currentLanguage] }}
+              </a>
+              <a
+                :href="personalInfo.cvUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-secondary hover:text-primary transition-colors inline-flex items-center gap-1"
+              >
+                <span>{{ translations.hero.downloadCv[currentLanguage] }}</span>
+                <ArrowUpRight class="w-3.5 h-3.5" />
+              </a>
+              <a
+                v-for="social in socialLinks"
+                :key="social.name"
+                :href="social.url"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="text-secondary hover:text-primary transition-colors inline-flex items-center gap-1"
+              >
+                <span>{{ social.name }}</span>
+                <ArrowUpRight class="w-3.5 h-3.5" />
+              </a>
             </div>
+          </section>
+        </Transition>
+      </div>
+    </main>
 
-            <!-- Column 2: Tall Portrait Showcase (Doremi) -->
-            <div class="flex flex-col gap-6">
-              <ProjectCard :project="projects[1]" />
-            </div>
+    <!-- Bottom Bar / Mobile Nav -->
+    <footer class="relative z-30 shrink-0 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-3 sm:pb-4 pointer-events-none">
+      <!-- Mobile Tab Strip -->
+      <nav
+        aria-label="Mobile navigation"
+        role="tablist"
+        class="sm:hidden pointer-events-auto flex items-center justify-around border-t border-card-border bg-background/85 backdrop-blur-md -mx-4 px-2 py-2"
+      >
+        <button
+          v-for="tab in hudTabs"
+          :key="tab.id"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.id"
+          @click="setTab(tab.id)"
+          :class="[
+            'flex-1 py-1.5 text-center text-xs transition-colors relative',
+            activeTab === tab.id
+              ? 'text-primary font-semibold after:absolute after:inset-x-4 after:-bottom-2 after:h-[2px] after:bg-accent'
+              : 'text-secondary font-normal'
+          ]"
+        >
+          {{ tab.label }}
+        </button>
+      </nav>
 
-            <!-- Column 3: Horizontal Tool (Webnovel Scraper) + Offset Tall Portrait Showcase (WhatsApp Bot) -->
-            <div class="flex flex-col gap-6">
-              <ProjectCard :project="projects[4]" />
-              <ProjectCard :project="projects[2]" />
-            </div>
-          </div>
-
-          <!-- Tablet Layout (2 Columns): md to lg -->
-          <div v-else-if="layoutMode === 'tablet'" class="grid grid-cols-2 gap-6 items-start">
-            <!-- Column 1: Landscape (MyShuttle) + Portrait (WhatsApp Bot) -->
-            <div class="flex flex-col gap-6">
-              <ProjectCard :project="projects[0]" :is-flagship="true" />
-              <ProjectCard :project="projects[2]" />
-            </div>
-
-            <!-- Column 2: Portrait (Doremi) + Landscape (Presensi) + Landscape (Webnovel Scraper) -->
-            <div class="flex flex-col gap-6">
-              <ProjectCard :project="projects[1]" />
-              <ProjectCard :project="projects[3]" />
-              <ProjectCard :project="projects[4]" />
-            </div>
-          </div>
-
-          <!-- Mobile Layout (1 Column): below md -->
-          <div v-else class="flex flex-col gap-6">
-            <ProjectCard
-              v-for="(project, index) in projects"
-              :key="project.title"
-              :project="project"
-              :is-flagship="index === 0"
-            />
-          </div>
-        </div>
-      </section>
-
-      <!-- Skills Section -->
-      <section id="skills" class="py-20 md:py-28 scroll-target">
-        <div class="text-center">
-          <h2 class="text-3xl md:text-4xl font-bold text-primary tracking-tight">
-            <span class="text-accent">{{ translations.skills.titlePrefix[currentLanguage] }}</span>{{ translations.skills.titleSuffix[currentLanguage] }}
-          </h2>
-          <p class="text-secondary mt-3 max-w-2xl mx-auto text-base">
-            {{ translations.skills.subtitle[currentLanguage] }}
-          </p>
-        </div>
-
-        <div class="mt-12 max-w-4xl mx-auto flex flex-wrap justify-center gap-6 md:gap-8">
-          <div
-            v-for="skill in skills"
-            :key="skill.name"
-            class="flex flex-col items-center gap-3 p-4 bg-surface backdrop-blur-xl border border-card-border rounded-xl w-28 h-28 justify-center transition-all duration-300 transform hover:scale-110 shadow-sm"
-          >
-            <img :src="skill.iconUrl" :alt="skill.name" class="w-10 h-10 object-contain">
-            <span class="text-primary font-medium text-sm text-center leading-tight">{{ skill.name }}</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Contact Section -->
-      <section id="contact" class="py-20 md:py-28 text-center scroll-target">
-        <h2 class="text-3xl md:text-4xl font-bold text-primary tracking-tight">
-          {{ translations.contact.title[currentLanguage] }}
-        </h2>
-        <p class="text-secondary mt-3 max-w-xl mx-auto text-base">
-          {{ translations.contact.subtitle[currentLanguage] }}
-        </p>
-        <div class="mt-8">
-          <a
-            :href="'mailto:' + personalInfo.email"
-            class="inline-block bg-primary text-background hover:opacity-90 text-base sm:text-lg font-semibold px-8 sm:px-10 py-3.5 sm:py-4 rounded-lg shadow-lg transition-all duration-300 transform hover:scale-105 border border-accent"
-          >
-            {{ translations.contact.button[currentLanguage] }}
-          </a>
-        </div>
-        <div class="mt-8 flex justify-center gap-6 sm:gap-8">
+      <!-- Desktop Minimal Footer -->
+      <div class="hidden sm:flex items-center justify-between text-xs text-secondary/70">
+        <span>
+          {{ isArenaView ? translations.footer.arenaViewHint[currentLanguage] : `\u00A9 ${new Date().getFullYear()} ${personalInfo.nama}` }}
+        </span>
+        <div class="pointer-events-auto flex items-center gap-4">
           <a
             v-for="social in socialLinks"
             :key="social.name"
             :href="social.url"
             target="_blank"
             rel="noopener noreferrer"
-            :aria-label="social.name"
-            class="text-secondary hover:text-accent transition-colors duration-300 p-2 rounded-lg hover:bg-slate-800/10 dark:hover:bg-slate-700/20"
+            class="hover:text-primary transition-colors"
           >
-            <component :is="social.component" class="w-6 h-6" />
+            {{ social.name }}
           </a>
         </div>
-      </section>
-    </main>
-
-    <!-- Footer -->
-    <footer class="border-t border-card-border/60 py-8">
-      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center text-sm text-secondary">
-        <p>
-          &copy; {{ new Date().getFullYear() }} {{ personalInfo.nama }}.
-          {{ translations.footer.builtWith[currentLanguage] }}
-          <Heart class="inline-block w-4 h-4 text-red-500 fill-current mx-0.5 align-text-bottom" />
-          {{ translations.footer.usingVue[currentLanguage] }}
-        </p>
       </div>
     </footer>
   </div>

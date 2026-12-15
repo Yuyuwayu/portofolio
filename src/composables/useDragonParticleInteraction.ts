@@ -80,6 +80,10 @@ export class DragonParticleInteraction {
     return this._jawTarget;
   }
 
+  isConsuming(particleId: number) {
+    return this.consuming.has(particleId);
+  }
+
   get hasTransientEffects() {
     if (this.consuming.size > 0) return true;
     for (const edgesFromSource of this.brokenEdges.values()) {
@@ -90,7 +94,13 @@ export class DragonParticleInteraction {
     return false;
   }
 
-  update(container: Container | null, frame: DragonInteractionFrame, now: number, enabled: boolean) {
+  update(
+    container: Container | null,
+    frame: DragonInteractionFrame,
+    now: number,
+    enabled: boolean,
+    excludeInteraction: DragonParticleInteraction | null = null,
+  ) {
     if (this.container !== container) {
       this.clear();
       this.container = container as NetworkContainer | null;
@@ -122,7 +132,13 @@ export class DragonParticleInteraction {
       const senseRange = 82 * frame.scale * frame.renderScale;
 
       for (const particle of candidates) {
-        if (this.consuming.has(particle.id) || particle.destroyed || particle.spawning || particle.unbreakable) continue;
+        if (
+          this.consuming.has(particle.id)
+          || excludeInteraction?.isConsuming(particle.id)
+          || particle.destroyed
+          || particle.spawning
+          || particle.unbreakable
+        ) continue;
 
         if (this.consuming.size === 0) {
           const px = (particle.position.x + particle.offset.x) / pixelRatio;
@@ -221,11 +237,11 @@ export class DragonParticleInteraction {
     return changed;
   }
 
-  draw(context: CanvasRenderingContext2D, dark: boolean) {
+  draw(context: CanvasRenderingContext2D, dark: boolean, bgHex?: string, lineHex?: string) {
     if (!this.brokenEdges.size || !this.container || this.container.destroyed) return;
     const pixelRatio = Math.max(1, this.container.retina.pixelRatio || 1);
-    const background = dark ? '#020617' : '#f8fafc';
-    const line = dark ? '#6e96b3' : '#6887a3';
+    const background = bgHex ?? (dark ? '#020617' : '#f8fafc');
+    const line = lineHex ?? (dark ? '#6e96b3' : '#6887a3');
 
     for (const edgesFromSource of this.brokenEdges.values()) {
       for (const edge of edgesFromSource.values()) {
